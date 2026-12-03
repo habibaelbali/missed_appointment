@@ -7,8 +7,12 @@ comprendre ce qui est associé aux absences et proposer des pistes d'action simp
 Dans un hôpital, un rendez-vous manqué est un créneau perdu pour le patient, pour
 l'équipe soignante et pour ceux qui attendaient une place. Anticiper une absence pour
 mieux planifier est un problème que l'on retrouve dans beaucoup de secteurs, dont le
-remplacement de postes que je connais par mon entourage. [Ajoute ici 1 phrase avec
-tes mots sur ce qui t'a intéressée.]
+remplacement de postes que je connais par mon entourage : quand quelqu'un est absent,
+il faut trouver vite une solution pour combler le vide.
+
+Comprendre quand et chez qui les absences sont les plus fréquentes pourrait aider
+l'équipe soignante à mieux gérer les créneaux, et à éviter de refaire à la main des
+tâches de réorganisation qui prennent du temps.
 
 ## Questions
 1. Quelle part des rendez-vous est manquée ?
