@@ -24,7 +24,7 @@ tâches de réorganisation qui prennent du temps.
 ## Données
 - Source : [Medical Appointment No Shows Dataset](https://www.kaggle.com/datasets/marwandiab/medical-appointment-no-shows-dataset)
   (Kaggle, issu d'un projet du Nanodegree Data Analysis d'Udacity).
-- 110 527 rendez-vous du système de santé public brésilien (d'après la description du
+- 110 527 rendez-vous et 110 521 après nettoyage ,du système de santé public brésilien (d'après la description du
   jeu de données), concernant 62 299 patients distincts, du 29 avril au 8 juin 2016.
 - Licence non précisée : utilisé ici à des fins d'apprentissage et de portfolio.
 - Les données ne sont pas dans ce dépôt : le notebook les télécharge avec `kagglehub`.
@@ -40,7 +40,7 @@ tâches de réorganisation qui prennent du temps.
 
 ## Résultats
 - **Environ 1 rendez-vous sur 5 est manqué** : 22 314 sur 110 521, soit 20,2 %.
-- **Le délai d'attente est le facteur qui fait le plus varier le taux** : 4,6 % pour un
+- **LParmi les facteurs étudiés, le délai d'attente est celui qui fait le plus varier le taux** : 4,6 % pour un
   rendez-vous le jour même, 33,0 % au-delà de 30 jours (28,4 points d'écart, contre 8,5
   pour l'âge et 3,9 pour l'aide).
 
