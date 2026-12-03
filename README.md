@@ -25,7 +25,7 @@ tâches de réorganisation qui prennent du temps.
 - Source : [Medical Appointment No Shows Dataset](https://www.kaggle.com/datasets/marwandiab/medical-appointment-no-shows-dataset)
   (Kaggle, issu d'un projet du Nanodegree Data Analysis d'Udacity).
 - 110 527 rendez-vous du système de santé public brésilien (d'après la description du
-  jeu de données), concernant 62 298 patients distincts, du 29 avril au 8 juin 2016.
+  jeu de données), concernant 62 299 patients distincts, du 29 avril au 8 juin 2016.
 - Licence non précisée : utilisé ici à des fins d'apprentissage et de portfolio.
 - Les données ne sont pas dans ce dépôt : le notebook les télécharge avec `kagglehub`.
 
