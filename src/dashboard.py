@@ -1,6 +1,8 @@
-"""Génère une page web (docs/index.html) à partir du CSV Kaggle,
-avec les MÊMES règles de nettoyage que le notebook.
-Usage (depuis la racine du projet) :  python src/dashboard.py
+"""Mon tableau de bord sur les rendez-vous médicaux manqués.
+
+Ce script lit le CSV Kaggle, refait le même nettoyage que dans mon notebook,
+puis écrit la page docs/index.html.
+Pour le lancer, depuis le dossier du projet :  python src/dashboard.py
 """
 from pathlib import Path
 import html
@@ -10,21 +12,21 @@ from datetime import date
 CSV = Path("data/missed_appointment.csv")
 SORTIE = Path("docs/index.html")
 
-# Chiffres du notebook : le script affiche OK / ÉCART pour chacun
+# Les 3 résultats de mon notebook : je les compare à ceux du script pour vérifier que je retrouve les mêmes
 ATTENDU = {"rdv": 110521, "absents": 22314, "taux": 20.2}
 
-# ---------- 1. Chargement et nettoyage (même logique que le notebook) ----------
+# ---------- 1. Je charge les données et je les nettoie (comme dans mon notebook) ----------
 df = pd.read_csv(CSV)
 df = df.rename(columns={
     "ScheduledDay": "date_rdv_pris", "AppointmentDay": "date_rdv",
     "Scholarship": "aide", "SMS_received": "sms", "No-show": "no_show",
 })
-df["absent"] = (df["no_show"] == "Yes").astype(int)        # hypothèse : Yes = absent
+df["absent"] = (df["no_show"] == "Yes").astype(int)        # j'ai supposé que "Yes" veut dire absent
 df["date_rdv_pris"] = pd.to_datetime(df["date_rdv_pris"].astype(str).str[:10])
 df["date_rdv"] = pd.to_datetime(df["date_rdv"].astype(str).str[:10])
 df["delay_days"] = (df["date_rdv"] - df["date_rdv_pris"]).dt.days
 n_avant = len(df)
-df = df[(df["delay_days"] >= 0) & (df["Age"] >= 0)].copy()  # lignes impossibles
+df = df[(df["delay_days"] >= 0) & (df["Age"] >= 0)].copy()  # je retire les lignes impossibles (âge ou délai négatif)
 print(f"Lignes retirées : {n_avant - len(df)} (le notebook en retire 6)")
 
 df["tranche_age"] = pd.cut(df["Age"], [-1, 17, 34, 49, 64, 200],
@@ -32,8 +34,9 @@ df["tranche_age"] = pd.cut(df["Age"], [-1, 17, 34, 49, 64, 200],
 df["tranche_delai"] = pd.cut(df["delay_days"], [-1, 0, 7, 30, 10**6],
     labels=["Même jour", "1-7 jours", "8-30 jours", "Plus de 30 jours"])
 
-# ---------- 2. Calculs ----------
+# ---------- 2. Je calcule les taux d'absence ----------
 def taux(groupes):
+    # taux d'absence (en %) et nombre de rendez-vous pour chaque groupe
     t = df.groupby(groupes, observed=True)["absent"].agg(["count", "mean"])
     t["mean"] = (t["mean"] * 100).round(1)
     return t
@@ -45,24 +48,27 @@ for k, v in ATTENDU.items():
 
 par_age, par_delai = taux("tranche_age"), taux("tranche_delai")
 par_sms_delai = taux(["tranche_delai", "sms"])
+# tableau âge x délai : taux d'absence dans chaque case
 grille = df.pivot_table(index="tranche_age", columns="tranche_delai",
                         values="absent", aggfunc="mean", observed=True) * 100
 
-# ---------- 3. Tableau de bord interactif (données agrégées + JavaScript) ----------
+# ---------- 3. Je prépare les données et je construis la page web ----------
 import json
 
-# Semaine du rendez-vous (lundi -> dimanche)
+# Je rattache chaque rendez-vous à sa semaine (du lundi au dimanche) pour la courbe
 df["semaine"] = df["date_rdv"].dt.to_period("W-SUN").dt.start_time
 semaines = sorted(df["semaine"].drop_duplicates())
 idx_sem = {s: i for i, s in enumerate(semaines)}
 
-# Une ligne par combinaison âge x délai x aide x SMS x semaine
+# Je regroupe les données : une ligne par combinaison âge x délai x aide x SMS x semaine.
+# La page web recalcule ses filtres à partir de ce tableau
 cube = (df.groupby(["tranche_age", "tranche_delai", "aide", "sms", "semaine"], observed=True)["absent"]
           .agg(n="count", x="sum").reset_index())
 CUBE = [{"a": str(r.tranche_age), "d": str(r.tranche_delai), "h": int(r.aide), "s": int(r.sms),
          "w": idx_sem[r.semaine], "n": int(r.n), "x": int(r.x)} for r in cube.itertuples()]
 
-# Distribution du délai (jours) pour les présents et les absents, par tranche d'âge
+# Pour la boîte à moustaches : médiane, quartiles et moyenne du délai,
+# séparément pour les présents et les absents
 def stats(serie):
     if len(serie) == 0:
         return None
