@@ -52,6 +52,166 @@ par_sms_delai = taux(["tranche_delai", "sms"])
 grille = df.pivot_table(index="tranche_age", columns="tranche_delai",
                         values="absent", aggfunc="mean", observed=True) * 100
 
+
+# ---------- 3. La régression logistique de la section 8 de mon notebook, refaite ici ----------
+# Je recalcule le même modèle (absent en fonction du délai, de l'âge, du SMS, etc.) pour que
+# les pages affichent toujours les mêmes chiffres que mon notebook. Ici j'utilise numpy
+# (méthode de Newton) pour que le script n'ait pas besoin de statsmodels.
+import math
+import numpy as np
+
+JOURS_MODELE = ["Tuesday", "Wednesday", "Thursday", "Friday"]    # le lundi sert de référence
+GROUPES_DELAI = ["Même jour", "1-7 jours", "8-30 jours", "Plus de 30 jours"]
+
+# Résultats de mon notebook (statsmodels) : sert de contrôle, et de secours si le calcul échoue.
+# Pour chaque variable : (odds ratio, borne basse, borne haute) de l'intervalle à 95 %.
+NOTEBOOK = {
+    "n": 110482, "auc": 0.72, "auc_test": 0.719,
+    "delai": [4.2, 25.1, 32.8, 34.8], "sms_sans": 34.8, "sms_avec": 30.2,
+    # effets en points d'absence (écarts entre les taux prédits de mon notebook, section 8)
+    "effets": {"delai 1-7 jours": 20.9, "delai 8-30 jours": 28.6, "delai Plus de 30 jours": 30.6, "sms": -4.6},
+    "or": {
+        "delai 1-7 jours": (7.669, 7.254, 8.108), "delai 8-30 jours": (11.264, 10.636, 11.929),
+        "delai Plus de 30 jours": (12.341, 11.545, 13.192), "homme": (1.016, 0.983, 1.051),
+        "jour Friday": (0.974, 0.926, 1.024), "jour Thursday": (0.885, 0.840, 0.932),
+        "jour Tuesday": (0.998, 0.952, 1.046), "jour Wednesday": (0.929, 0.886, 0.973),
+        "age_10ans": (0.911, 0.903, 0.918), "sms": (0.808, 0.780, 0.836),
+        "aide": (1.299, 1.235, 1.366), "hypertension": (0.932, 0.887, 0.980),
+        "diabete": (1.122, 1.047, 1.202), "alcool": (1.396, 1.272, 1.532),
+        "handicap": (1.134, 1.011, 1.273),
+    },
+}
+
+def sigmoide(z):
+    return 1 / (1 + np.exp(-z))
+
+def ajuster_logit(X, y):
+    """Régression logistique : je cherche les coefficients par itérations (méthode de Newton)."""
+    beta = np.zeros(X.shape[1])
+    for _ in range(100):
+        p = sigmoide(X @ beta)
+        H = X.T @ (X * (p * (1 - p))[:, None])       # courbure de la vraisemblance
+        pas = np.linalg.solve(H, X.T @ (y - p))
+        beta = beta + pas
+        if np.abs(pas).max() < 1e-10:
+            break
+    p = sigmoide(X @ beta)
+    H = X.T @ (X * (p * (1 - p))[:, None])
+    return beta, np.linalg.inv(H)                    # coefficients et leur matrice de covariance
+
+def auc(y, p):
+    """Probabilité qu'un rendez-vous manqué ait une proba prédite plus haute qu'un rendez-vous honoré."""
+    rangs = pd.Series(p).rank().values
+    n1, n0 = int((y == 1).sum()), int((y == 0).sum())
+    return (rangs[y == 1].sum() - n1 * (n1 + 1) / 2) / (n1 * n0)
+
+def matrice(d):
+    """Une colonne par variable du modèle (références : même jour, femme, lundi)."""
+    X = pd.DataFrame(index=d.index)
+    X["Intercept"] = 1.0
+    for g in GROUPES_DELAI[1:]:
+        X["delai " + g] = (d["tranche_delai"] == g).astype(float)
+    X["age_10ans"] = d["Age"] / 10
+    X["sms"] = d["sms"].astype(float)
+    X["aide"] = d["aide"].astype(float)
+    X["hypertension"] = d["Hipertension"].astype(float)
+    X["diabete"] = d["Diabetes"].astype(float)
+    X["alcool"] = d["Alcoholism"].astype(float)
+    X["handicap"] = (d["Handcap"] > 0).astype(float)
+    X["homme"] = (d["Gender"] == "M").astype(float)
+    for j in JOURS_MODELE:
+        X["jour " + j] = (d["jour"] == j).astype(float)
+    return X
+
+def calculer_modele():
+    manquantes = [c for c in ["Gender", "Hipertension", "Diabetes", "Alcoholism", "Handcap"] if c not in df.columns]
+    if manquantes:
+        print("Modèle : colonnes absentes du CSV :", manquantes)
+        return None
+    d = df.copy()
+    d["jour"] = d["date_rdv"].dt.day_name()
+    d = d[d["jour"] != "Saturday"]                    # comme dans le notebook : samedi exclu
+    X = matrice(d)
+    y = d["absent"].values.astype(float)
+    beta, cov = ajuster_logit(X.values, y)
+    se = np.sqrt(np.diag(cov))
+    tableau = {}
+    for i, nom in enumerate(X.columns):
+        if nom == "Intercept":
+            continue
+        z = beta[i] / se[i]
+        tableau[nom] = (math.exp(beta[i]), math.exp(beta[i] - 1.96 * se[i]),
+                        math.exp(beta[i] + 1.96 * se[i]), math.erfc(abs(z) / math.sqrt(2)))
+    proba = sigmoide(X.values @ beta)
+    # même vérification que dans le notebook : j'ajuste sur 70 % et je juge sur les 30 % restants
+    train = d.sample(frac=0.7, random_state=42)
+    test = d.drop(train.index)
+    b_tr, _ = ajuster_logit(X.loc[train.index].values, train["absent"].values.astype(float))
+    p_te = sigmoide(X.loc[test.index].values @ b_tr)
+    # taux d'absence prédit selon le délai, pour le même profil moyen
+    delai = []
+    for g in GROUPES_DELAI:
+        Xg = X.copy()
+        for g2 in GROUPES_DELAI[1:]:
+            Xg["delai " + g2] = 1.0 if g2 == g else 0.0
+        delai.append(float(sigmoide(Xg.values @ beta).mean() * 100))
+    # effet du SMS, seulement sur les rendez-vous pris à plus de 7 jours
+    loin = X[(d["delay_days"] > 7).values]
+    sms = {}
+    for s in (0, 1):
+        Xs = loin.copy()
+        Xs["sms"] = float(s)
+        sms[s] = float(sigmoide(Xs.values @ beta).mean() * 100)
+    # effet de chaque variable en points d'absence : je change la variable pour tous les rendez-vous
+    # (avec / sans) et je compare le taux d'absence prédit moyen
+    def moyenne(Xm):
+        return float(sigmoide(Xm.values @ beta).mean() * 100)
+    effets = {}
+    for cle in ["aide", "hypertension", "diabete", "alcool", "handicap", "homme"]:
+        X0, X1 = X.copy(), X.copy()
+        X0[cle], X1[cle] = 0.0, 1.0
+        effets[cle] = moyenne(X1) - moyenne(X0)
+    Xage = X.copy()
+    Xage["age_10ans"] = Xage["age_10ans"] + 1                     # 10 ans de plus pour tout le monde
+    effets["age_10ans"] = moyenne(Xage) - moyenne(X)
+    for j in JOURS_MODELE:                                        # chaque jour comparé au lundi
+        X0, X1 = X.copy(), X.copy()
+        for j2 in JOURS_MODELE:
+            X0["jour " + j2], X1["jour " + j2] = 0.0, 1.0 if j2 == j else 0.0
+        effets["jour " + j] = moyenne(X1) - moyenne(X0)
+    effets["sms"] = sms[1] - sms[0]                               # rendez-vous à plus de 7 jours
+    for i, g in enumerate(GROUPES_DELAI[1:], start=1):
+        effets["delai " + g] = delai[i] - delai[0]
+    return {"n": len(d), "auc": float(auc(y, proba)), "effets": effets,
+            "auc_test": float(auc(test["absent"].values.astype(float), p_te)),
+            "or": tableau, "delai": delai, "sms_sans": sms[0], "sms_avec": sms[1]}
+
+try:
+    MOD = calculer_modele()
+except Exception as e:                                # si le calcul échoue, je garde les chiffres du notebook
+    print("Modèle : calcul impossible :", e)
+    MOD = None
+
+if MOD is None:
+    SOURCE_MODELE = "notebook"
+    MOD = {**NOTEBOOK, "or": {k: (v[0], v[1], v[2], None) for k, v in NOTEBOOK["or"].items()}}
+    print("Modèle : j'utilise les chiffres de mon notebook (calcul non fait).")
+else:
+    SOURCE_MODELE = "calcul"
+    def verifier(nom, calcule, attendu, decimales):
+        ok = abs(calcule - attendu) <= 1.5 * 10 ** -decimales
+        print(f"modèle {nom}: {calcule:.{decimales}f} (notebook : {attendu}) ->", "OK" if ok else "ÉCART")
+    verifier("lignes", MOD["n"], NOTEBOOK["n"], 0)
+    verifier("AUC", MOD["auc"], NOTEBOOK["auc"], 2)
+    verifier("AUC test", MOD["auc_test"], NOTEBOOK["auc_test"], 3)
+    for i, g in enumerate(GROUPES_DELAI):
+        verifier("taux prédit " + g, MOD["delai"][i], NOTEBOOK["delai"][i], 1)
+    verifier("SMS = 0", MOD["sms_sans"], NOTEBOOK["sms_sans"], 1)
+    verifier("SMS = 1", MOD["sms_avec"], NOTEBOOK["sms_avec"], 1)
+    for nom in ["delai 1-7 jours", "delai 8-30 jours", "delai Plus de 30 jours", "sms", "age_10ans"]:
+        verifier("odds ratio " + nom, MOD["or"][nom][0], NOTEBOOK["or"][nom][0], 3)
+    print("effets en points d'absence (à comparer avec la cellule 8.6 du notebook) :",
+          {k: round(v, 1) for k, v in MOD["effets"].items()})
 # ---------- 3. Je prépare les données et je construis la page web ----------
 import json
 
@@ -82,59 +242,84 @@ for nom, sous in groupes_age:
     BOX[nom] = {"present": stats(sous.loc[sous["absent"] == 0, "delay_days"]),
                 "absent": stats(sous.loc[sous["absent"] == 1, "delay_days"])}
 
+# Résultats de la régression logistique (calculée dans la section 3 de head.py, contrôlée contre mon notebook)
+NOMS_MODELE = {
+    "delai 1-7 jours": "Délai : 1 à 7 jours (vs jour même)", "delai 8-30 jours": "Délai : 8 à 30 jours (vs jour même)",
+    "delai Plus de 30 jours": "Délai : plus de 30 jours (vs jour même)", "age_10ans": "Âge : +10 ans",
+    "sms": "SMS de rappel reçu", "aide": "Aide sociale", "hypertension": "Hypertension", "diabete": "Diabète",
+    "alcool": "Alcoolisme", "handicap": "Handicap", "homme": "Sexe : homme (vs femme)",
+    "jour Tuesday": "Jour : mardi (vs lundi)", "jour Wednesday": "Jour : mercredi (vs lundi)",
+    "jour Thursday": "Jour : jeudi (vs lundi)", "jour Friday": "Jour : vendredi (vs lundi)",
+}
+lignes_or = sorted(({"nom": NOMS_MODELE[k], "cle": k, "or": round(v[0], 3), "bas": round(v[1], 3), "haut": round(v[2], 3)}
+                    for k, v in MOD["or"].items()), key=lambda z: -z["or"])
+NOMS_EFFETS = dict(NOMS_MODELE, sms="SMS de rappel reçu (rendez-vous à plus de 7 jours)")
+effets = sorted(({"nom": NOMS_EFFETS[k], "cle": k, "pts": round(float(v), 1)} for k, v in MOD["effets"].items()),
+                key=lambda z: -abs(z["pts"]))
+PREV = {}
+for _cle, _col in (("alcool", "Alcoholism"), ("aide", "aide")):
+    if _col in df.columns:
+        PREV[_cle] = round(float((df[_col] > 0).mean() * 100), 1)
+MODELE_DONNEES = {
+    "effets": effets, "prev": PREV,
+    "n": int(MOD["n"]), "auc": round(float(MOD["auc"]), 3), "auc_test": round(float(MOD["auc_test"]), 3),
+    "or": lignes_or, "brut": [float(x) for x in par_delai["mean"]], "pred": [round(float(x), 1) for x in MOD["delai"]],
+    "sms_sans": round(float(MOD["sms_sans"]), 1), "sms_avec": round(float(MOD["sms_avec"]), 1),
+}
+
 DONNEES = {
     "ages": [str(a) for a in df["tranche_age"].cat.categories],
     "delais": [str(d) for d in df["tranche_delai"].cat.categories],
     "semaines": [pd.Timestamp(s).strftime("%d/%m") for s in semaines],
     "patients": int(df["PatientId"].nunique()),
     "periode": f'{df["date_rdv"].min():%d/%m/%Y} au {df["date_rdv"].max():%d/%m/%Y}',
-    "cube": CUBE, "box": BOX,
+    "cube": CUBE, "box": BOX, "modele": MODELE_DONNEES,
 }
 
 MODELE = r"""<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rendez-vous médicaux manqués · Tableau de bord</title>
 <style>
-*{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#eef2f6;color:#0f172a}
-header{background:linear-gradient(120deg,#0b3b4a,#0f172a);color:#fff;padding:20px 24px}
+*{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#F5F6F8;color:#1F2937}
+header{background:#1F4F82;color:#fff;padding:20px 24px}
 .in{max-width:1220px;margin:0 auto} header h1{margin:0;font-size:1.4rem}
 header p{margin:6px 0 0;color:#a5b4c3;font-size:.88rem}
 .tags span{display:inline-block;background:#ffffff1c;border-radius:20px;padding:2px 10px;font-size:.75rem;margin:8px 6px 0 0;color:#e2e8f0}
 .bar{position:sticky;top:0;z-index:6;background:#fff;box-shadow:0 1px 4px #0002}
 .onglets{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid #e2e8f0}
 .onglets button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 16px;font-size:.9rem;color:#475569;cursor:pointer;white-space:nowrap}
-.onglets button.on{color:#0b3b4a;border-bottom-color:#F58518;font-weight:600}
+.onglets button.on{color:#1F4F82;border-bottom-color:#FF5A36;font-weight:600}
 .filtres{display:flex;gap:10px;flex-wrap:wrap;align-items:end;padding:10px 0}
 .filtres label{font-size:.68rem;color:#64748b;display:flex;flex-direction:column;gap:3px;text-transform:uppercase;letter-spacing:.04em}
 .filtres select,.filtres input{padding:6px;border-radius:6px;border:1px solid #cbd5e1;font-size:.85rem;min-width:130px;background:#fff}
-.btn{padding:7px 12px;border-radius:6px;border:0;background:#0b3b4a;color:#fff;cursor:pointer;font-size:.82rem}
-.btn.l{background:#fff;color:#0b3b4a;border:1px solid #cbd5e1}
+.btn{padding:7px 12px;border-radius:6px;border:0;background:#1F4F82;color:#fff;cursor:pointer;font-size:.82rem}
+.btn.l{background:#fff;color:#1F4F82;border:1px solid #cbd5e1}
 main{max-width:1220px;margin:0 auto;padding:16px}
 .onglet{display:none} .onglet.on{display:block}
-.desc{background:#fff;border-left:4px solid #0b3b4a;border-radius:6px;padding:10px 14px;margin:0 0 14px;font-size:.9rem;box-shadow:0 1px 2px #0001}
-.desc b{color:#0b3b4a}
-.synth{background:#fff;border-radius:10px;padding:14px 20px;box-shadow:0 1px 2px #0001;border-left:5px solid #F58518;margin-bottom:14px}
+.desc{background:#fff;border-left:4px solid #1F4F82;border-radius:6px;padding:10px 14px;margin:0 0 14px;font-size:.9rem;box-shadow:0 1px 2px #0001}
+.desc b{color:#1F4F82}
+.synth{background:#fff;border-radius:10px;padding:14px 20px;box-shadow:0 1px 2px #0001;border-left:5px solid #FF5A36;margin-bottom:14px}
 .synth ol{margin:6px 0 0 18px;padding:0;line-height:1.7}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:14px}
-.kpi{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px #0001;border-top:4px solid #9DB4CE}
-.kpi.o{border-top-color:#F58518} .kpi small{color:#64748b;font-size:.7rem;text-transform:uppercase;letter-spacing:.04em}
+.kpi{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px #0001;border-top:4px solid #A9B8CC}
+.kpi.o{border-top-color:#FF5A36} .kpi small{color:#64748b;font-size:.7rem;text-transform:uppercase;letter-spacing:.04em}
 .kpi{position:relative}
 .kpi i{position:absolute;top:10px;right:12px;width:18px;height:18px;border-radius:50%;background:#e2e8f0;color:#475569;font:700 .7rem/18px sans-serif;text-align:center;cursor:help}
-.kpi em{display:none;position:absolute;z-index:6;top:34px;left:6px;right:6px;background:#0b3b4a;color:#fff;font-style:normal;font-size:.76rem;line-height:1.4;padding:9px 11px;border-radius:8px;box-shadow:0 6px 18px #0003}
+.kpi em{display:none;position:absolute;z-index:6;top:34px;left:6px;right:6px;background:#1F4F82;color:#fff;font-style:normal;font-size:.76rem;line-height:1.4;padding:9px 11px;border-radius:8px;box-shadow:0 6px 18px #0003}
 .kpi i:hover+em,.kpi i:focus+em{display:block}
 .faits{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px}
-.fait{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px #0001;border-left:5px solid #F58518}
+.fait{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px #0001;border-left:5px solid #FF5A36}
 .fait small{color:#64748b;font-size:.7rem;text-transform:uppercase;letter-spacing:.04em}
 .fait small{display:block;margin-bottom:6px;min-height:2.3em}
 .fait .vd{margin:0;display:inline-block;color:#fff}
-.fait b{display:block;font-size:1.3rem;margin:4px 0 2px;color:#0b3b4a;line-height:1.15}
+.fait b{display:block;font-size:1.3rem;margin:4px 0 2px;color:#1F4F82;line-height:1.15}
 .fait span{font-size:.82rem;color:#334155;line-height:1.35;display:block}
-.enjeu{background:#fff;border-left:5px solid #0b3b4a;border-radius:6px;padding:10px 14px;margin:0 0 14px;font-size:.92rem;box-shadow:0 1px 2px #0001}
-.bandeau{background:#0b3b4a;color:#fff;font-weight:700;font-size:.95rem;padding:8px 14px;border-radius:6px;margin:6px 0 10px}
+.enjeu{background:#fff;border-left:5px solid #1F4F82;border-radius:6px;padding:10px 14px;margin:0 0 14px;font-size:.92rem;box-shadow:0 1px 2px #0001}
+.bandeau{background:#1F4F82;color:#fff;font-weight:700;font-size:.95rem;padding:8px 14px;border-radius:6px;margin:6px 0 10px}
 .bloc2{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;margin-bottom:14px;align-items:start}
 .bloc2>.carte{margin:0}
-.cote{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px #0001;border-left:5px solid #2aa5b3}
-.cote h4{margin:0 0 6px;font-size:.92rem;color:#0b3b4a;text-decoration:underline;text-decoration-color:#2aa5b3;text-underline-offset:3px}
+.cote{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px #0001;border-left:5px solid #10A89A}
+.cote h4{margin:0 0 6px;font-size:.92rem;color:#1F4F82;text-decoration:underline;text-decoration-color:#10A89A;text-underline-offset:3px}
 .cote ul{margin:0;padding-left:16px;font-size:.84rem;line-height:1.5}.cote li{margin-bottom:6px}
 .bloc2 .kpis{grid-template-columns:repeat(5,1fr);gap:8px}.bloc2 .kpi{padding:12px 10px}.bloc2 .kpi b{font-size:1.45rem}.bloc2 .kpi i{right:6px;top:6px}
 .bloc2 .faits{grid-template-columns:repeat(3,1fr)}
@@ -142,24 +327,24 @@ main{max-width:1220px;margin:0 auto;padding:16px}
 .bloc2 .kpi small{display:block;padding-right:14px;font-size:.64rem}
 @media(max-width:900px){.bloc2 .kpis,.bloc2 .faits{grid-template-columns:repeat(2,1fr)}.bloc2{grid-template-columns:1fr}}
 .qr{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:10px 0 14px}
-.qa{background:#f8fafc;border-radius:8px;padding:10px 12px;border-left:4px solid #9DB4CE}
-.qa h4{margin:0 0 4px;font-size:.88rem;color:#0b3b4a}
+.qa{background:#f8fafc;border-radius:8px;padding:10px 12px;border-left:4px solid #A9B8CC}
+.qa h4{margin:0 0 4px;font-size:.88rem;color:#1F4F82}
 .qa p{margin:0;font-size:.84rem;line-height:1.45}
-.vd{display:inline-block;font-size:.7rem;font-weight:700;padding:1px 8px;border-radius:10px;margin-right:6px;color:#fff;background:#0b3b4a;vertical-align:1px}
-.vd.n{background:#64748b} .vd.p{background:#F58518}
-.concl{background:#fff;border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px #0001;border-top:4px solid #0b3b4a;margin-bottom:14px}
+.vd{display:inline-block;font-size:.7rem;font-weight:700;padding:1px 8px;border-radius:10px;margin-right:6px;color:#fff;background:#1F4F82;vertical-align:1px}
+.vd.n{background:#64748b} .vd.p{background:#FF5A36}
+.concl{background:#fff;border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px #0001;border-top:4px solid #1F4F82;margin-bottom:14px}
 .concl h3{margin:0;font-size:1.05rem}
-.fin{background:#0b3b4a;color:#fff;border-radius:8px;padding:12px 16px;font-size:.92rem;line-height:1.5}
+.fin{background:#1F4F82;color:#fff;border-radius:8px;padding:12px 16px;font-size:.92rem;line-height:1.5}
 .concl .act{margin:10px 0 0;padding-left:18px;font-size:.86rem;line-height:1.6}
 details.plus{background:#fff;border-radius:10px;padding:10px 16px;box-shadow:0 1px 2px #0001;margin-bottom:14px;font-size:.88rem}
-details.plus summary{cursor:pointer;font-weight:600;color:#0b3b4a}
+details.plus summary{cursor:pointer;font-weight:600;color:#1F4F82}
 details.plus p{margin:8px 0 0;line-height:1.55}
 .kpi b{display:block;font-size:1.8rem;margin-top:2px} .kpi span{font-size:.76rem;color:#64748b}
 .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;margin-bottom:14px}
 .trois{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-.carte{background:#fff;border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px #0001}
+.carte{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px #0001}
 .carte h3{margin:0;font-size:.98rem} .carte .q{margin:2px 0 8px;font-size:.78rem;color:#64748b}
-.carte .note{margin:8px 0 0;font-size:.8rem;background:#fff7ed;border-radius:6px;padding:6px 10px}
+.carte .note{margin:8px 0 0;font-size:.8rem;background:#FFF1EC;border-radius:6px;padding:6px 10px}
 svg{width:100%;height:auto;display:block} svg text{font-size:11px;fill:#334155}
 .lg{font-size:.76rem;color:#475569} .lg i{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;border-radius:2px}
 .bloc{background:#fff;border-radius:10px;padding:14px 20px;box-shadow:0 1px 2px #0001;font-size:.9rem;line-height:1.55}
@@ -171,17 +356,59 @@ table.d td.num{text-align:right;font-variant-numeric:tabular-nums}
 .hyp{margin:8px 0 0;font-size:.78rem;color:#64748b}
 .cnt{font-size:.78rem;color:#64748b;margin-top:6px}
 footer{text-align:center;color:#64748b;font-size:.8rem;padding:20px 16px}
-#tip{position:fixed;pointer-events:none;background:#0f172a;color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;display:none;z-index:9}
+#tip{position:fixed;pointer-events:none;background:#1F2937;color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;display:none;z-index:9}
 @media print{.bar{position:static}.onglets,.btn{display:none}.onglet{display:block!important}body{background:#fff}}
+
+header{padding:10px 24px}header h1{font-size:1.15rem}header p{display:none}.tags{display:inline}.tags span{margin:0 8px 0 0}
+.onglets button{padding:8px 14px}.filtres{padding:6px 0}
+main{padding:10px 16px}
+.g4,.g3{display:grid;gap:12px;height:min(calc(100vh - 225px),720px);min-height:540px}.g3{height:min(calc(100vh - 225px),520px)}
+.g4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.g3{grid-template-columns:1fr 1fr;grid-template-rows:1fr}
+.g4.gm .forest{grid-row:span 2}
+.cc{background:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 1px 2px #0001;display:flex;flex-direction:column;min-height:0;overflow:hidden;border-top:4px solid #FF5A36}
+.cc .ct{font-weight:800;color:#1F4F82;font-size:.95rem;margin-bottom:2px}
+.cc .q{margin:0 0 4px;font-size:.72rem;color:#64748b}
+.cc svg{flex:1 1 0;min-height:0;width:100%;height:100%}
+.cc .note{display:none}
+.cc .lg{font-size:.72rem}
+.ak{margin:6px 0 0;padding-left:16px;font-size:.78rem;line-height:1.4;border-top:1px solid #e2e8f0;padding-top:6px;flex:none}
+.ak li{margin-bottom:3px}.ak li:nth-child(n+3){display:none}
+.g4.gm .forest .ak li:nth-child(n+3){display:list-item}
+.cc .auc{flex:none;align-items:center;justify-content:flex-start;gap:16px;padding:2px 0}.cc .auc .gros{font-size:2.2rem}.gt{font-size:.8rem;line-height:1.4;color:#334155}#c-auc{display:none}.g4.gm{grid-template-rows:1fr auto}
+.ov{display:grid;gap:10px;grid-template-rows:auto auto auto}
+.ovk{display:grid;grid-template-columns:1fr 280px;gap:12px;align-items:start}
+.ovk .kpis{grid-template-columns:1.35fr 1fr 1fr 1fr;gap:8px;margin:0}.kpi.grand b{font-size:2.3rem!important;color:#FF5A36}.kpi.v{border-top-color:#10A89A}.ovk .kpi{padding:10px}.ovk .kpi b{font-size:1.4rem}
+.ovk .cote{padding:8px 12px}.ovk .cote li:nth-child(n+4){display:none}
+.ovm{display:grid;grid-template-columns:1.15fr 1fr;gap:12px;height:min(calc(100vh - 400px),500px);min-height:380px}
+.frow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 92px;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #eef1f5}.fv{white-space:nowrap}.frow:last-child{border:0}.fn b{display:block;color:#1F4F82;font-size:.95rem}.fn span{font-size:.76rem;color:#64748b;line-height:1.3}.fb{background:#F1F4F8;border-radius:5px;height:20px;position:relative}.fb i{position:absolute;top:0;height:100%;border-radius:4px}.fb u{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#64748b;z-index:1}.frow.top .fn b{font-size:1.1rem}.frow.top .fb{height:26px}.frow.top .fv{font-size:1.15rem}.fv{font-weight:800;color:#1F2937;text-align:right;font-size:.95rem}
+.ovm .faits{display:block;grid-template-columns:repeat(3,1fr);gap:8px;margin:0;flex:1;overflow:visible;align-content:start}.ovk .kpi small{letter-spacing:0;font-size:.6rem}.ovm .fait{padding:8px 10px}.ovm .fait b{font-size:1.05rem}.ovm .fait span{font-size:.74rem}
+.ov .concl{padding:8px 16px;margin:0}.ov .concl h3{font-size:.9rem}.ov .concl .act{margin:4px 0 0;font-size:.8rem;line-height:1.4;display:flex;gap:26px;padding-left:18px}
+@media(max-width:1000px){.g4,.g3,.ovm,.ovk{grid-template-columns:1fr;height:auto}.g4{grid-template-rows:none}.cc svg{height:auto}.ov{height:auto}.g4.gm .forest{grid-row:auto}}
+
+header{padding:7px 24px}header h1{font-size:1.05rem}header h1 small{font-size:.74rem;font-weight:400;opacity:.8;margin-left:10px}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.vc{color:#fff;font-weight:700;text-decoration:none;background:#FF5A36;padding:4px 14px;border-radius:14px;font-size:.78rem;white-space:nowrap}
+.filtres{padding:4px 0;gap:8px}.filtres label{font-size:.6rem}.filtres select{padding:3px 5px;min-width:110px;font-size:.8rem}.btn{padding:5px 11px}
+.onglets button{padding:6px 14px}
+.ov{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 190px);min-height:480px;max-height:820px}.ovm .ak li:nth-child(n+2){display:none}@media(max-height:800px){.ovm .cc>p.q:last-child{display:none}.ovm .cc:first-child>p.q{font-size:.68rem;margin:0}.ovm .fn b{font-size:.9rem}.frow{padding:4px 0!important}}
+.ovk{display:block}
+.ovk .kpis{grid-template-columns:1.3fr 1fr 1fr 1fr;gap:8px;margin:0}
+.ovk .kpi{padding:8px 12px}.ovk .kpi b{font-size:1.3rem;margin-top:0}.kpi.grand b{font-size:2rem!important}.ovk .kpi span{font-size:.72rem}.ovk .kpi small{display:block;padding-right:16px}
+.ra{background:#fff;border-radius:10px;border-left:5px solid #10A89A;padding:6px 14px;font-size:.84rem;display:flex;gap:18px;align-items:baseline;box-shadow:0 1px 2px #0001}
+.ra>b{color:#1F4F82;white-space:nowrap}.ra ul{display:flex;gap:2px 28px;list-style:none;margin:0;padding:0;flex-wrap:wrap}.ra li{margin:0}
+.ovm{flex:1;min-height:0;height:auto!important;display:grid;grid-template-columns:1.1fr 1fr;gap:10px}
+.ovm .cc{padding:8px 12px}
+.frow{padding:6px 0!important}
+.ov .concl{padding:6px 14px}
+.auc{display:flex;gap:28px;align-items:flex-end;padding:8px 4px}.auc .gros{font-size:2.4rem;font-weight:800;color:#1F4F82;line-height:1}.auc .gl{font-size:.8rem;color:#64748b;margin-top:4px}
 </style>
-<header><div class="in"><h1>Rendez-vous médicaux manqués : qui s'absente, et dans quelles conditions ?</h1>
-<p>Tableau de bord d'analyse de données de santé · Habiba El Bali</p>
-<div class="tags"><span>__PERIODE__</span></div></div></header>
+<header><div class="in hd"><h1>Rendez-vous médicaux manqués : qui s'absente, et dans quelles conditions ? <small>__PERIODE__</small></h1><a class="vc" href="synthese.html">Voir la version courte →</a></div></header>
 
 <div class="bar"><div class="in" style="padding:0 16px">
 <div class="onglets" id="onglets">
 <button data-t="ov" class="on">Vue d'ensemble</button><button data-t="da">Délai et âge</button>
-<button data-t="sa">SMS et aide</button><button data-t="de">Détail</button><button data-t="me">Méthode et limites</button></div>
+<button data-t="sa">SMS et aide</button><button data-t="me">Méthode et modèle</button></div>
 <div class="filtres">
 <label>Tranche d'âge<select id="f-age"></select></label>
 <label>Délai d'attente<select id="f-delai"></select></label>
@@ -192,86 +419,60 @@ footer{text-align:center;color:#64748b;font-size:.8rem;padding:20px 16px}
 
 <main>
 <section class="onglet on" id="t-ov">
-<div class="enjeu"><b>Enjeu :</b> un rendez-vous manqué est un créneau perdu pour le patient, pour l'équipe soignante et pour ceux qui attendaient une place. <b>Comprendre qui s'absente et dans quelles conditions</b> pour proposer des solutions simples.</div>
-<div class="bandeau">1 · Quelle est l'ampleur du problème ?</div>
-<div class="bloc2"><div>
-<div class="kpis">
-<div class="kpi"><small>Rendez-vous</small><i tabindex="0">i</i><em>Nombre de rendez-vous pris dans la période, après nettoyage. C'est la taille de l'échantillon : plus il est grand, plus les taux sont fiables.</em><b id="k-rdv">–</b><span>dans la sélection</span></div>
+<div class="ov">
+<div class="ovk"><div class="kpis">
+<div class="kpi o grand"><small>Taux d'absence</small><i tabindex="0">i</i><em>Rendez-vous manqués ÷ rendez-vous. C'est l'indicateur principal : 20 % veut dire 1 rendez-vous sur 5 non honoré.</em><b id="k-taux">–</b><span id="k-sur">–</span></div>
 <div class="kpi o"><small>Rendez-vous manqués</small><i tabindex="0">i</i><em>Patients qui ne sont pas venus (« No-show » = Oui). Chacun est un créneau perdu pour l'équipe et pour un autre patient.</em><b id="k-abs">–</b><span id="k-abs2">–</span></div>
-<div class="kpi o"><small>Taux d'absence</small><i tabindex="0">i</i><em>Rendez-vous manqués ÷ rendez-vous. C'est l'indicateur principal : 20 % veut dire 1 rendez-vous sur 5 non honoré. La comparaison à la moyenne globale dit si la sélection s'absente plus ou moins que d'habitude.</em><b id="k-taux">–</b><span id="k-ecart">–</span></div>
-<div class="kpi o"><small>Écart selon le délai</small><i tabindex="0">i</i><em>Différence de taux entre le délai où l'on s'absente le moins (jour même) et celui où l'on s'absente le plus. Plus l'écart est grand, plus le délai est associé aux absences. Lien observé, pas une cause.</em><b id="k-gap">–</b><span>points entre délai le plus bas et le plus haut</span></div>
-<div class="kpi"><small>Patients distincts</small><i tabindex="0">i</i><em>Un même patient peut avoir plusieurs rendez-vous : il y a donc moins de patients que de rendez-vous. Ce chiffre ne change pas avec les filtres.</em><b id="k-pat">–</b><span>après nettoyage (tous les rendez-vous)</span></div></div>
-<div class="grille trois" style="margin-bottom:0">
-<div class="carte"><h3>Présents et absents</h3><p class="q">Part des rendez-vous manqués dans la sélection.</p><svg id="g-d1" viewBox="0 0 400 200"></svg></div>
-<div class="carte"><h3>Rappel par SMS</h3><p class="q">Part des rendez-vous avec et sans SMS.</p><svg id="g-d2" viewBox="0 0 400 200"></svg></div>
-<div class="carte"><h3>Aide</h3><p class="q">Part des rendez-vous avec et sans aide.</p><svg id="g-d3" viewBox="0 0 400 200"></svg></div></div>
+<div class="kpi o"><small>Délai le plus touché</small><i tabindex="0">i</i><em>Le délai d'attente où le taux d'absence est le plus élevé dans la sélection (groupes de 30 rendez-vous ou plus).</em><b id="k-haut">–</b><span id="k-haut2">–</span></div>
+<div class="kpi v"><small>Délai le moins touché</small><i tabindex="0">i</i><em>Le délai d'attente où le taux d'absence est le plus bas dans la sélection (groupes de 30 rendez-vous ou plus).</em><b id="k-bas">–</b><span id="k-bas2">–</span></div>
+</div></div>
+<div class="ra"><b>À retenir</b><ul id="c1"></ul></div>
+<div class="ovm"><div class="cc"><div class="ct">Ce qui fait varier le taux d'absence</div><p class="q">À profil comparable (les autres facteurs restent identiques), écart du taux d'absence en points. À droite : plus d'absences. À gauche : moins.</p><div class="faits" id="faits"></div><p class="q" style="margin:6px 0 0">Les autres variables (alcoolisme, diabète, hypertension, sexe, jour de la semaine) sont dans l'onglet « Méthode et modèle ».</p></div>
+<div class="cc"><div class="ct">Où se concentrent les absences ?</div><p class="q">Part des rendez-vous (bleu) et part des absences (orange) pour chaque délai.</p><div class="lg"><i style="background:#A9B8CC"></i>Part des rendez-vous<i style="background:#FF5A36"></i>Part des absences</div><svg id="g-part" viewBox="0 0 560 240"></svg><p class="note" id="n-part"></p><ul class="ak" id="c-part"></ul></div><p class="note" id="n-tend" style="display:none"></p></div>
+<div class="concl"><h3>Que faire ? Pistes à tester</h3><ol class="act"><li>Cibler un rappel renforcé sur les rendez-vous pris plus d'une semaine à l'avance.</li><li>Prévoir une liste d'attente pour remplir les créneaux libérés.</li><li>Tester l'effet du SMS avec une expérience (SMS envoyé à un échantillon tiré au hasard).</li></ol></div>
 </div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c1"></ul></aside></div>
-<div class="bandeau">2 · Qu'est-ce qui est lié aux absences ?</div>
-<div class="bloc2"><div class="faits" id="faits"></div>
-<aside class="cote"><h4>À retenir</h4><ul id="c2"></ul></aside></div>
-<div class="bandeau">3 · Le taux change-t-il au fil du temps ?</div>
-<div class="bloc2"><div class="carte"><h3>Évolution par semaine de rendez-vous</h3>
-<p class="q">Ligne orange = taux d'absence. Barres grises = nombre de rendez-vous. Les premières et dernières semaines sont incomplètes.</p>
-<svg id="g-tend" viewBox="0 0 1100 250"></svg><p class="note" id="n-tend" style="display:none"></p></div>
-
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c3"></ul></aside></div>
-<div class="bandeau">4 · Que faire ?</div>
-<div class="concl"><h3>Pistes à tester</h3>
-<ol class="act"><li>Cibler un rappel renforcé sur les rendez-vous pris plus d'une semaine à l'avance.</li><li>Prévoir une liste d'attente pour remplir les créneaux libérés.</li><li>Tester l'effet du SMS avec une expérience (SMS envoyé à un échantillon tiré au hasard).</li></ol>
-<p style="margin:8px 0 0;font-size:.76rem;color:#64748b">Données brésiliennes de 2016, environ 6 semaines : liens observés, pas des causes ; non transposables telles quelles à un hôpital français.</p></div>
-<details class="plus"><summary>Pourquoi ce projet ? Comment lire cette page ?</summary>
-<p>Dans un hôpital, un rendez-vous manqué est un créneau perdu pour le patient, pour l'équipe soignante et pour ceux qui attendaient une place. Comprendre quand et chez qui les absences sont les plus fréquentes peut aider à mieux gérer les créneaux, comme on cherche à combler vite une absence dans le remplacement de postes que je connais par mon entourage.</p>
-<p><b>Lire la page :</b> les filtres du haut recalculent tout. Orange = absences, bleu = volumes. Le petit « i » sur chaque case explique l'indicateur. Passe la souris sur un graphique pour voir les valeurs exactes.</p></details>
 </section>
 
 <section class="onglet" id="t-da">
-<div class="bandeau">1 · Le temps d'attente change-t-il les absences ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Chaque barre = un délai entre la prise de rendez-vous et la consultation. Plus haut = plus d'absences.</p><svg id="g-delai" viewBox="0 0 560 260"></svg><p class="note" id="n-delai"></p></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-delai"></ul></aside></div>
-<div class="bandeau">2 · L'âge change-t-il les absences ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Chaque barre = une tranche d'âge. Pointillés = taux moyen de la sélection.</p><svg id="g-age" viewBox="0 0 560 260"></svg><p class="note" id="n-age"></p></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-age"></ul></aside></div>
-<div class="bandeau">3 · Est-ce le délai, ou seulement l'âge ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Taux d'absence (%) par âge et par délai. Plus foncé = plus d'absences. Cases de moins de 30 rendez-vous grisées.</p><svg id="g-grille" viewBox="0 0 560 260"></svg></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-grille"></ul></aside></div>
-<div class="bandeau">4 · Les absents attendent-ils plus longtemps ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Boîte = la moitié centrale des rendez-vous, trait = médiane, point = moyenne, moustaches = de 5 % à 95 %. Suit le filtre d'âge.</p><svg id="g-box" viewBox="0 0 560 260"></svg><p class="note" id="n-box" style="display:none"></p></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-box"></ul></aside></div>
+<div class="g4">
+<div class="cc"><div class="ct">Le temps d'attente change-t-il les absences ?</div><p class="q">Chaque barre = un délai entre la prise de rendez-vous et la consultation. Plus haut = plus d'absences.</p><svg id="g-delai" viewBox="0 0 560 260"></svg><p class="note" id="n-delai"></p><ul class="ak" id="c-delai"></ul></div>
+<div class="cc"><div class="ct">L'âge change-t-il les absences ?</div><p class="q">Chaque barre = une tranche d'âge. Pointillés = taux moyen de la sélection.</p><svg id="g-age" viewBox="0 0 560 260"></svg><p class="note" id="n-age"></p><ul class="ak" id="c-age"></ul></div>
+<div class="cc"><div class="ct">Est-ce le délai, ou seulement l'âge ?</div><p class="q">Taux d'absence (%) par âge et par délai. Plus foncé = plus d'absences. Cases de moins de 30 rendez-vous grisées.</p><svg id="g-grille" viewBox="0 0 560 260"></svg><ul class="ak" id="c-grille"></ul></div>
+<div class="cc"><div class="ct">Les absents attendent-ils plus longtemps ?</div><p class="q">Boîte = la moitié centrale des rendez-vous, trait = médiane, point = moyenne, moustaches = de 5 % à 95 %. Suit le filtre d'âge.</p><svg id="g-box" viewBox="0 0 560 260"></svg><p class="note" id="n-box" style="display:none"></p><ul class="ak" id="c-box"></ul></div>
+</div>
 </section>
 
 <section class="onglet" id="t-sa">
-<div class="bandeau">1 · Le SMS réduit-il les absences, à délai égal ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Avec et sans SMS, délai par délai. Le jour même, aucun SMS n'est envoyé : une seule barre.</p><div class="lg"><i style="background:#9DB4CE"></i>Pas de SMS<i style="background:#F58518"></i>SMS reçu</div><svg id="g-sms" viewBox="0 0 560 240"></svg><p class="note" id="n-sms"></p></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-sms"></ul></aside></div>
-<div class="bandeau">2 · Les patients avec aide s'absentent-ils plus ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Comparaison des deux groupes dans la sélection.</p><svg id="g-aide" viewBox="0 0 560 240"></svg><p class="note" id="n-aide"></p></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-aide"></ul></aside></div>
-<div class="bandeau">3 · Où se concentrent les absences ?</div>
-<div class="bloc2"><div class="carte"><p class="q">Part des rendez-vous (bleu) et part des absences (orange) pour chaque délai.</p><div class="lg"><i style="background:#9DB4CE"></i>Part des rendez-vous<i style="background:#F58518"></i>Part des absences</div><svg id="g-part" viewBox="0 0 560 240"></svg><p class="note" id="n-part"></p></div>
-<aside class="cote"><h4>Ce que ça répond</h4><ul id="c-part"></ul></aside></div>
-</section>
+<div class="g3">
+<div class="cc"><div class="ct">Le SMS réduit-il les absences, à délai égal ?</div><p class="q">Avec et sans SMS, délai par délai. Le jour même, aucun SMS n'est envoyé : une seule barre.</p><div class="lg"><i style="background:#A9B8CC"></i>Pas de SMS<i style="background:#FF5A36"></i>SMS reçu</div><svg id="g-sms" viewBox="0 0 560 240"></svg><p class="note" id="n-sms"></p><ul class="ak" id="c-sms"></ul></div>
+<div class="cc"><div class="ct">Les patients avec aide s'absentent-ils plus ?</div><p class="q">Comparaison des deux groupes dans la sélection.</p><svg id="g-aide" viewBox="0 0 560 240"></svg><p class="note" id="n-aide"></p><ul class="ak" id="c-aide"></ul></div>
 
-<section class="onglet" id="t-de">
-<div class="desc"><b>Onglet 4 : Détail.</b> Tous les groupes de la sélection, avec leur taux d'absence. Clique sur un titre de colonne pour trier.</div>
-<div class="carte"><div class="filtres" style="padding-top:0"><label>Rechercher<input id="f-txt" placeholder="ex. 18-34, SMS reçu…"></label></div>
-<div class="tw"><table class="d" id="tab"></table></div><div class="cnt" id="cnt"></div></div>
+</div>
 </section>
 
 <section class="onglet" id="t-me">
-<div class="desc"><b>Onglet 5 : Méthode et limites.</b> D'où viennent les chiffres, comment ils ont été calculés et comment les lire.</div>
+<div class="desc" style="padding:6px 12px;margin:0 0 8px"><b>Méthode et modèle.</b> Un modèle statistique (régression logistique) compare des rendez-vous de profil comparable. Il porte sur tous les rendez-vous : les filtres ne s'appliquent pas ici.</div>
+<div class="g4 gm">
+<div class="cc forest"><div class="ct">Quelles variables sont liées aux absences ?</div><p class="q">Écart de taux d'absence, en points, quand seule cette variable change et que les autres restent identiques (calculé avec le modèle).</p>
+<svg id="g-forest" viewBox="0 0 640 480"></svg><p class="note">Orange : plus d'absences. Vert : moins d'absences. Gris : écart de moins d'un demi-point. Références : rendez-vous le jour même, femme, lundi. Les odds ratios avec leurs intervalles de confiance sont dans le notebook (section 8).</p><ul class="ak" id="c-forest"></ul></div>
+<div class="cc"><div class="ct">À profil comparable, quel taux d'absence selon le délai ?</div><p class="q">Taux observé (bleu) et taux prédit par le modèle pour un profil comparable (orange).</p><div class="lg"><i style="background:#A9B8CC"></i>Observé<i style="background:#FF5A36"></i>Prédit par le modèle</div>
+<svg id="g-pred" viewBox="0 0 560 240"></svg><ul class="ak" id="c-pred"></ul></div>
+<div class="cc"><div class="ct">Le modèle est-il fiable ?</div><p class="q">AUC : 0,5 = comme le hasard, 1 = parfait.</p><div class="auc" id="auc"></div><ul class="ak" id="c-auc"></ul></div>
+</div>
+<details class="plus"><summary>Méthode et limites (cliquer pour ouvrir)</summary>
 <div class="grille">
 <div class="bloc"><b>Les données</b><ul>
 <li>Source : Kaggle, « Medical Appointment No Shows Dataset » (publié par marwandiab, issu d'un projet du Nanodegree Data Analysis d'Udacity).</li>
 <li>Rendez-vous du système de santé public brésilien, d'après la description du jeu de données.</li>
 <li>110 527 rendez-vous (110 521 après nettoyage), 14 colonnes. Une ligne = un rendez-vous : un même patient peut en avoir plusieurs.</li>
+<li id="k-pat"></li>
 <li>Licence non précisée : utilisé à des fins d'apprentissage et de portfolio.</li></ul>
 <b>Ma démarche d'analyse</b><ol>
 <li><b>Décrire</b> : taux d'absence par groupe (âge, délai, aide, SMS) avec des requêtes SQL (GROUP BY).</li>
 <li><b>Comparer les facteurs</b> : écart entre le groupe le plus et le moins absent.</li>
 <li><b>Chercher les biais</b> : un écart peut venir d'un troisième facteur.</li>
 <li><b>Comparer à égalité</b> : à âge égal, puis à délai égal.</li>
-<li><b>Rester prudente</b> : des liens observés, pas des causes ; groupes trop petits signalés.</li></ol>
+<li><b>Vérifier avec un modèle</b> : régression logistique (statsmodels) sur 110 482 rendez-vous (samedi exclu, 39 rendez-vous), pour voir quelles variables restent liées aux absences toutes ensemble.</li><li><b>Rester prudente</b> : des liens observés, pas des causes ; groupes trop petits signalés.</li></ol><b>Ce que montre le modèle</b><ul><li>Délai : taux d'absence prédit de 4,2 % le jour même à 34,8 % au-delà de 30 jours, à profil comparable.</li><li>SMS : à délai comparable (rendez-vous à plus de 7 jours), 34,8 % sans SMS contre 30,2 % avec.</li><li>Âge : un peu moins d'absences par tranche de 10 ans de plus (odds ratio 0,91).</li><li>Sexe : pas de lien net. Jour de la semaine : écarts faibles (jeudi et mercredi un peu moins d'absences que le lundi).</li><li>Qualité : AUC de 0,72 (0,72 sur un jeu de test) : le modèle aide à comprendre, il ne prédit pas chaque absence.</li></ul>
 <b>Pistes d'action (à tester, pas des résultats)</b><ol>
 <li>Cibler les rendez-vous pris plus d'une semaine à l'avance avec un rappel renforcé.</li>
 <li>Prévoir une liste d'attente pour remplir les créneaux libérés, comme on cherche un remplaçant quand un poste se libère.</li>
@@ -279,15 +480,15 @@ footer{text-align:center;color:#64748b;font-size:.8rem;padding:20px 16px}
 <li>Tester l'effet du SMS avec une expérience (SMS envoyé à un échantillon tiré au hasard), car ces données ne permettent pas de trancher.</li></ol></div>
 <div class="bloc"><b>Limites</b><ul>
 <li>Données brésiliennes de 2016 sur environ 6 semaines : à ne pas transposer telles quelles à un hôpital français.</li>
-<li>Liens observés, pas des causes. Les écarts n'ont pas été testés statistiquement.</li>
+<li>Liens observés, pas des causes. Avec plus de 110 000 rendez-vous, presque tout est « significatif » : j'ai regardé la taille des effets plutôt que les p-values seules.</li>
 <li>Une ligne est un rendez-vous, pas un patient (environ 1,8 rendez-vous par patient) : les rendez-vous d'un même patient ne sont pas indépendants.</li>
 <li>Variables mal documentées (aide, absence « True/False », handicap de 0 à 4).</li>
-<li>Facteurs contrôlés deux à deux seulement ; on ne sait pas qui reçoit un SMS ; le motif de consultation est absent.</li></ul>
+<li>Le modèle ne tient pas compte du quartier ni du motif de consultation (absent) ; on ne sait pas qui reçoit un SMS ni pourquoi.</li></ul>
 <b>Pour aller plus loin</b><ul>
-<li>Analyser le quartier, le jour de la semaine et les maladies chroniques.</li>
-<li>Tester la significativité des écarts ; construire un modèle de prédiction du risque d'absence.</li></ul>
+<li>Ajouter le quartier au modèle et comparer avec d'autres modèles (arbre de décision, forêt aléatoire).</li>
+<li>Mesurer l'effet réel d'un rappel par une expérience (deux groupes tirés au hasard).</li></ul>
 <b>Ajouts pour ce tableau de bord</b><ul>
-<li>La courbe par semaine et la distribution du délai (boîte à moustaches) complètent l'analyse du notebook (section 8).</li></ul>
+<li>La distribution du délai (boîte à moustaches) et le taux par semaine complètent l'analyse du notebook (section 7).</li></ul>
 <table class="d" style="margin-top:10px"><tr><th>Variable</th><th>Définition</th></tr>
 <tr><td>Absent</td><td>1 si « No-show » = Yes (hypothèse du projet), 0 sinon</td></tr>
 <tr><td>Délai</td><td>Jours entre la prise de rendez-vous et le rendez-vous</td></tr>
@@ -296,13 +497,14 @@ footer{text-align:center;color:#64748b;font-size:.8rem;padding:20px 16px}
 <tr><td>Aide</td><td>Variable « scholarship » (1 = bénéficie d'une aide), mal documentée</td></tr>
 <tr><td>SMS</td><td>Au moins un SMS envoyé au patient</td></tr>
 <tr><td>Taux d'absence</td><td>Rendez-vous manqués ÷ rendez-vous du groupe × 100</td></tr></table></div></div>
+</details>
 </section>
 </main>
 <footer>Habiba El Bali · Code et notebook : github.com/habibaelbali/missed_appointment · Page générée le __DATE__ par src/dashboard.py</footer>
 <div id="tip"></div>
 <script>
 const D=__DONNEES__;
-const BLEU="#9DB4CE",ORANGE="#F58518",NS="http://www.w3.org/2000/svg";
+const BLEU="#A9B8CC",ORANGE="#FF5A36",NS="http://www.w3.org/2000/svg";
 const pc=(a,b)=>b?100*a/b:null, f=x=>x==null?"–":x.toFixed(1).replace(".",",")+" %", nf=x=>x.toLocaleString("fr-FR"), c1=x=>x.toFixed(1).replace(".",",");
 const tip=document.getElementById("tip"), $=id=>document.getElementById(id);
 function el(s,t,a,x){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x!==undefined)e.textContent=x;s.appendChild(e);return e}
@@ -324,18 +526,6 @@ function barres(id,data,moy,H){H=H||260;const s=$(id);s.innerHTML="";const W=560
     el(s,"text",{x:x+w/2,y:y(d.taux)-5,"text-anchor":"middle","font-weight":"bold"},f(d.taux))}
     el(s,"text",{x:x+w/2,y:H-m.b+16,"text-anchor":"middle"},d.nom)});
   if(moy!=null){el(s,"line",{x1:m.l,x2:W-m.r,y1:y(moy),y2:y(moy),stroke:"#475569","stroke-dasharray":"4 3"})}}
-function donut(id,parts,centre,sous){const s=$(id);s.innerHTML="";const cx=100,cy=100,R=80,r=52,tot=parts.reduce((a,p)=>a+p.v,0);
-  if(!tot){el(s,"text",{x:cx,y:cy,"text-anchor":"middle"},"–");return}
-  let ang=-Math.PI/2;const vis=parts.filter(p=>p.v>0);
-  const pt=(rad,a)=>[cx+rad*Math.cos(a),cy+rad*Math.sin(a)];
-  parts.forEach(p=>{if(p.v<=0)return;const da=2*Math.PI*p.v/tot,a1=ang+da;let d;
-    if(vis.length===1){d="M "+cx+" "+(cy-R)+" A "+R+" "+R+" 0 1 1 "+(cx-.01)+" "+(cy-R)+" L "+(cx-.01)+" "+(cy-r)+" A "+r+" "+r+" 0 1 0 "+cx+" "+(cy-r)+" Z"}
-    else{const [x0,y0]=pt(R,ang),[x1,y1]=pt(R,a1),[x2,y2]=pt(r,a1),[x3,y3]=pt(r,ang),L=da>Math.PI?1:0;
-      d="M "+x0+" "+y0+" A "+R+" "+R+" 0 "+L+" 1 "+x1+" "+y1+" L "+x2+" "+y2+" A "+r+" "+r+" 0 "+L+" 0 "+x3+" "+y3+" Z"}
-    const e=el(s,"path",{d,fill:p.c});survol(e,"<b>"+p.nom+"</b><br>"+nf(p.v)+" ("+f(100*p.v/tot)+")");ang=a1});
-  el(s,"text",{x:cx,y:cy+4,"text-anchor":"middle",style:"font-size:20px;font-weight:700"},centre);
-  el(s,"text",{x:cx,y:cy+20,"text-anchor":"middle"},sous);
-  parts.forEach((p,i)=>{el(s,"rect",{x:215,y:70+i*24,width:11,height:11,fill:p.c,rx:2});el(s,"text",{x:232,y:80+i*24},p.nom);el(s,"text",{x:232,y:93+i*24,style:"font-weight:700"},f(100*p.v/tot)+" · "+nf(p.v))})}
 function grille(){const s=$("g-grille");s.innerHTML="";const ml=95,mt=26,cw=(560-ml-8)/D.delais.length,ch=36,F=$("f-delai").value;
   s.setAttribute("viewBox","0 0 560 "+(mt+ch*D.ages.length+6));const rr=filtre("age","delai");
   const val=D.ages.map(a=>D.delais.map(d=>{const [n,x]=somme(rr.filter(r=>r.a===a&&r.d===d));return {n,t:pc(x,n)}}));
@@ -343,7 +533,7 @@ function grille(){const s=$("g-grille");s.innerHTML="";const ml=95,mt=26,cw=(560
   D.delais.forEach((d,j)=>el(s,"text",{x:ml+j*cw+cw/2,y:16,"text-anchor":"middle"},d));
   D.ages.forEach((a,i)=>{el(s,"text",{x:ml-8,y:mt+i*ch+ch/2+4,"text-anchor":"end"},a);
     D.delais.forEach((d,j)=>{const v=val[i][j],ok=v.n>=30&&v.t!=null,o=ok?.1+.9*v.t/mx:0;
-      const r=el(s,"rect",{x:ml+j*cw+2,y:mt+i*ch+2,width:cw-4,height:ch-4,rx:4,fill:ok?"rgba(245,133,24,"+o+")":"#e2e8f0",stroke:(a===$("f-age").value||d===F)?"#0f172a":"none"});
+      const r=el(s,"rect",{x:ml+j*cw+2,y:mt+i*ch+2,width:cw-4,height:ch-4,rx:4,fill:ok?"rgba(255,90,54,"+o+")":"#e2e8f0",stroke:(a===$("f-age").value||d===F)?"#1F2937":"none"});
       survol(r,"<b>"+a+" · "+d+"</b><br>Absence : "+f(v.t)+"<br>"+nf(v.n)+" rendez-vous");
       el(s,"text",{x:ml+j*cw+cw/2,y:mt+i*ch+ch/2+4,"text-anchor":"middle","font-weight":"bold",style:"fill:"+(ok&&o>.6?"#fff":"#334155")},ok?c1(v.t):"–")})})}
 function paires(id,rowsOf,noms){const s=$(id);s.innerHTML="";const W=560,H=240,m={l:40,r:10,t:18,b:42};
@@ -362,12 +552,12 @@ function part(){const rows=filtre("delai"),[N,X]=somme(rows);
   const g=paires("g-part",(d,k)=>{const [n,x]=somme(rows.filter(r=>r.d===d));return k?{n,t:pc(x,X)}:{n,t:pc(n,N)}},["Part des rendez-vous","Part des absences"]);
   const z=g.map(x=>({d:x.d,p:x.A.t,a:x.B.t})).filter(x=>x.p!=null&&x.a!=null);const top=z.slice().sort((u,v)=>(v.a-v.p)-(u.a-u.p))[0];
   $("n-part").textContent=top?"« "+top.d+" » représente "+f(top.p)+" des rendez-vous mais "+f(top.a)+" des absences.":"–"}
-function tendance(){const s=$("g-tend");s.innerHTML="";const rows=filtre("sem"),W=1100,H=250,m={l:40,r:10,t:18,b:42};
+function tendance(){const s=document.createElementNS(NS,"svg");const rows=filtre("sem"),W=760,H=330,m={l:40,r:10,t:18,b:42};
   const g=D.semaines.map((lab,i)=>{const [n,x]=somme(rows.filter(r=>r.w===i));return {nom:lab,n,x,t:pc(x,n)}});
   const mx=Math.max(10,...g.map(d=>d.t||0))*1.25,y=v=>H-m.b-v/mx*(H-m.t-m.b),bw=(W-m.l-m.r)/g.length,nmax=Math.max(1,...g.map(d=>d.n));
   grid(s,m,W,H,mx,y);
   g.forEach((d,i)=>{const h=d.n/nmax*(H-m.t-m.b)*.35,x=m.l+i*bw+bw*.25,b=el(s,"rect",{x,y:H-m.b-h,width:bw*.5,height:h,fill:"#dbe2ea",rx:2});
-    survol(b,"<b>Semaine du "+d.nom+"</b><br>"+nf(d.n)+" rendez-vous<br>"+f(d.t));el(s,"text",{x:m.l+i*bw+bw/2,y:H-m.b+16,"text-anchor":"middle"},d.nom)});
+    survol(b,"<b>Semaine du "+d.nom+"</b><br>"+nf(d.n)+" rendez-vous<br>"+f(d.t));if(i%2===0)el(s,"text",{x:m.l+i*bw+bw/2,y:H-m.b+16,"text-anchor":"middle"},d.nom)});
   const pts=g.map((d,i)=>d.t==null?null:[m.l+i*bw+bw/2,y(d.t),d]).filter(Boolean);
   if(pts.length>1)el(s,"polyline",{points:pts.map(p=>p[0]+","+p[1]).join(" "),fill:"none",stroke:ORANGE,"stroke-width":2.5});
   pts.forEach(([px,py,d])=>{const c=el(s,"circle",{cx:px,cy:py,r:5,fill:d.n<30?"#fff":ORANGE,stroke:ORANGE,"stroke-width":2});
@@ -380,42 +570,26 @@ function boite(){const s=$("g-box");s.innerHTML="";const B=D.box[$("f-age").valu
   arr.forEach(([nom,st,c],i)=>{const cx=m.l+(i+.5)*(W-m.l-m.r)/2,w=70;el(s,"text",{x:cx,y:H-m.b+16,"text-anchor":"middle"},nom);if(!st)return;
     const g=el(s,"g",{});el(s,"line",{x1:cx,x2:cx,y1:y(st.p5),y2:y(st.p95),stroke:"#475569"});
     const r=el(s,"rect",{x:cx-w/2,y:y(st.q3),width:w,height:Math.max(1,y(st.q1)-y(st.q3)),fill:c,opacity:.85,rx:3});
-    el(s,"line",{x1:cx-w/2,x2:cx+w/2,y1:y(st.med),y2:y(st.med),stroke:"#0f172a","stroke-width":2.5});
-    el(s,"circle",{cx,cy:y(st.moy),r:4,fill:"#fff",stroke:"#0f172a"});
+    el(s,"line",{x1:cx-w/2,x2:cx+w/2,y1:y(st.med),y2:y(st.med),stroke:"#1F2937","stroke-width":2.5});
+    el(s,"circle",{cx,cy:y(st.moy),r:4,fill:"#fff",stroke:"#1F2937"});
     [st.p5,st.p95].forEach(v=>el(s,"line",{x1:cx-12,x2:cx+12,y1:y(v),y2:y(v),stroke:"#475569"}));
     survol(r,"<b>"+nom+"</b> ("+nf(st.n)+" rdv)<br>Médiane : "+c1(st.med)+" j · moyenne : "+c1(st.moy)+" j<br>50 % centraux : "+c1(st.q1)+" à "+c1(st.q3)+" j<br>5 % à 95 % : "+c1(st.p5)+" à "+c1(st.p95)+" j")});
   $("c-box").innerHTML=B.present&&B.absent?"<li><b>"+(B.absent.med>B.present.med?"Oui.":"Pas ici.")+"</b> Délai médian : "+c1(B.absent.med)+" jours pour les absents contre "+c1(B.present.med)+" pour les présents.</li><li>Moyenne : "+c1(B.absent.moy)+" contre "+c1(B.present.moy)+" jours.</li>"+(B.absent.med>B.present.med?"<li>La boîte des absents est décalée vers la droite : ils avaient pris rendez-vous plus tôt.</li>":""):"<li>–</li>";$("n-box").textContent=B.present&&B.absent?"Délai médian : "+c1(B.absent.med)+" jours pour les absents contre "+c1(B.present.med)+" pour les présents.":"–"}
-let tri={k:"n",asc:false};
-const COLS=[["a","Tranche d'âge"],["d","Délai"],["ha","Aide"],["sa","SMS"],["n","Rendez-vous"],["x","Absents"],["t","Taux d'absence"]];
-function tableau(){const m=new Map();filtre().forEach(r=>{const k=[r.a,r.d,r.h,r.s].join("|"),o=m.get(k)||{a:r.a,d:r.d,h:r.h,s:r.s,n:0,x:0};o.n+=r.n;o.x+=r.x;m.set(k,o)});
-  let L=[...m.values()].map(o=>({...o,t:pc(o.x,o.n),ha:o.h?"Avec aide":"Sans aide",sa:o.s?"SMS reçu":"Pas de SMS",oa:D.ages.indexOf(o.a),od:D.delais.indexOf(o.d)}));
-  const q=$("f-txt").value.toLowerCase();if(q)L=L.filter(o=>(o.a+" "+o.d+" "+o.ha+" "+o.sa).toLowerCase().includes(q));
-  const cle={a:"oa",d:"od"}[tri.k]||tri.k;
-  L.sort((u,v)=>{const A=u[cle],B=v[cle];return (typeof A==="number"?(A??-1)-(B??-1):String(A).localeCompare(String(B),"fr"))*(tri.asc?1:-1)});
-  const t=$("tab");t.innerHTML="";const hr=t.insertRow();
-  COLS.forEach(([k,n])=>{const th=document.createElement("th");th.textContent=n+(tri.k===k?(tri.asc?" ▲":" ▼"):"");th.onclick=()=>{tri.asc=tri.k===k?!tri.asc:false;tri.k=k;tableau()};hr.appendChild(th)});
-  const mx=Math.max(1,...L.map(o=>o.t||0));
-  L.slice(0,300).forEach(o=>{const r=t.insertRow();[o.a,o.d,o.ha,o.sa,nf(o.n),nf(o.x),f(o.t)].forEach((v,i)=>{const c=r.insertCell();c.textContent=v;if(i>=4)c.className="num";
-    if(i===6&&o.t!=null)c.style.background="linear-gradient(90deg,rgba(245,133,24,.28) "+(100*o.t/mx)+"%,transparent "+(100*o.t/mx)+"%)"})});
-  $("cnt").textContent=nf(L.length)+" lignes"+(L.length>300?" (300 affichées)":"")}
 function maj(){const rows=filtre(),[n,x]=somme(rows),tg=taux(D.cube);
-  $("k-rdv").textContent=nf(n);$("k-abs").textContent=nf(x);$("k-abs2").textContent=n?f(pc(x,n))+" des rendez-vous":"–";
-  $("k-taux").textContent=f(pc(x,n));$("k-pat").textContent=nf(D.patients);
-  const e=n?pc(x,n)-tg:null;$("k-ecart").textContent=e==null?"–":(e>=0?"+":"")+c1(e)+" pt vs moyenne globale ("+f(tg)+")";
+  $("k-abs").textContent=nf(x);$("k-abs2").textContent="sur "+nf(n)+" rendez-vous";
+  $("k-taux").textContent=f(pc(x,n));
+  const e=n?pc(x,n)-tg:null;$("k-sur").textContent=n?"soit 1 rendez-vous sur "+Math.round(n/Math.max(x,1))+(e!=null&&Math.abs(e)>=.05?" · "+(e>=0?"+":"−")+c1(Math.abs(e))+" pt vs moyenne ("+f(tg)+")":""):"–";$("k-pat").textContent=nf(D.patients)+" patients distincts après nettoyage (un patient peut avoir plusieurs rendez-vous).";
   const dl=groupe(filtre("delai"),"d",D.delais),ag=groupe(filtre("age"),"a",D.ages),ai=groupe(filtre("aide"),"h",[1,0],["Avec aide","Sans aide"]);
   barres("g-delai",dl,taux(filtre("delai")));barres("g-age",ag,taux(filtre("age")));barres("g-aide",ai,taux(filtre("aide")));
   const dd=dl.filter(z=>z.taux!=null&&z.rdv>=30),mn=Math.min(...dd.map(z=>z.taux)),mxd=Math.max(...dd.map(z=>z.taux));
-  $("k-gap").textContent=dd.length>1?c1(mxd-mn):"–";
+  const zh=dd.length?dd.reduce((u,v)=>v.taux>u.taux?v:u):null,zb=dd.length?dd.reduce((u,v)=>v.taux<u.taux?v:u):null;
+  $("k-haut").textContent=zh?f(zh.taux):"–";$("k-haut2").textContent=zh?zh.nom:"Pas assez de rendez-vous";$("k-bas").textContent=zb?f(zb.taux):"–";$("k-bas2").textContent=zb?zb.nom:"Pas assez de rendez-vous";
   $("n-delai").textContent=dd.length>1?"Écart entre le délai le plus bas ("+f(mn)+") et le plus haut ("+f(mxd)+").":"Choisis « Tous » pour le délai afin de comparer.";
   const g=ag.filter(z=>z.taux!=null&&z.rdv>=30);$("n-age").textContent=g.length>1?"Écart entre la tranche la plus basse ("+f(Math.min(...g.map(z=>z.taux)))+") et la plus haute ("+f(Math.max(...g.map(z=>z.taux)))+").":"Choisis « Tous » pour l'âge afin de comparer.";
-  const aa=ai.filter(z=>z.taux!=null&&z.rdv>=30);$("n-aide").textContent=aa.length==2?"Avec aide : "+f(aa[0].taux)+" · sans aide : "+f(aa[1].taux)+". Écart faible comparé à celui du délai.":"Choisis « Tous » pour l'aide afin de comparer.";
-  donut("g-d1",[{nom:"Présents",v:n-x,c:BLEU},{nom:"Absents",v:x,c:ORANGE}],f(pc(x,n)),"d'absence");
-  const s1=groupe(filtre("sms"),"s",[1,0]);donut("g-d2",[{nom:"SMS reçu",v:s1[0].rdv,c:ORANGE},{nom:"Pas de SMS",v:s1[1].rdv,c:BLEU}],nf(s1[0].rdv+s1[1].rdv),"rendez-vous");
-  const a1=groupe(filtre("aide"),"h",[1,0]);donut("g-d3",[{nom:"Avec aide",v:a1[0].rdv,c:ORANGE},{nom:"Sans aide",v:a1[1].rdv,c:BLEU}],nf(a1[0].rdv+a1[1].rdv),"rendez-vous");
+  const aa=ai.filter(z=>z.taux!=null&&z.rdv>=30);$("n-aide").textContent=aa.length==2?"Avec aide : "+f(aa[0].taux)+" · sans aide : "+f(aa[1].taux)+". Plus petit que l'écart du délai, mais bien présent : la variable reste dans le modèle.":"Choisis « Tous » pour l'aide afin de comparer.";
   const L=(id,a)=>{$(id).innerHTML=a.map(t=>"<li>"+t+"</li>").join("")};
-  L("c1",n?["<b>"+f(pc(x,n))+"</b> des rendez-vous sont manqués, soit environ <b>1 sur "+Math.round(n/Math.max(x,1))+"</b>.",nf(x)+" rendez-vous manqués sur "+nf(n)+" : autant de créneaux perdus.",e==null?"":"Par rapport à la moyenne globale ("+f(tg)+") : "+(e>=0?"+":"")+c1(e)+" point.","Un patient peut avoir plusieurs rendez-vous ("+nf(D.patients)+" patients distincts au total)."].filter(Boolean):["Aucun rendez-vous dans cette sélection."]);
-  tendance();grille();boite();sms();part();tableau();
-  L("c3",[$("n-tend").textContent,"Les premières et dernières semaines sont incomplètes : à lire avec prudence.","Si la courbe reste plate, le phénomène est stable dans le temps."])}
+  L("c1",n?["Le <b>délai d'attente</b> est le facteur qui pèse le plus sur les absences (voir ci-dessous)."]:["Aucun rendez-vous dans cette sélection."]);
+  tendance();grille();boite();sms();part();$("c1").innerHTML+="<li><b>Dans le temps :</b> "+$("n-tend").textContent.replace("Taux hebdomadaire","taux par semaine")+"</li>"}
 (function(){const all=D.cube,tg=taux(all),dl=groupe(all,"d",D.delais),ag=groupe(all,"a",D.ages),ai=groupe(all,"h",[1,0]),
   amp=a=>Math.max(...a.map(z=>z.taux))-Math.min(...a.map(z=>z.taux)),aH=ag.reduce((u,v)=>v.taux>u.taux?v:u),aB=ag.reduce((u,v)=>v.taux<u.taux?v:u),
   g=(d,k)=>taux(all.filter(r=>r.d===d&&r.s===k)),sb=taux(all.filter(r=>r.s===0)),sa=taux(all.filter(r=>r.s===1)),
@@ -423,32 +597,60 @@ function maj(){const rows=filtre(),[n,x]=somme(rows),tg=taux(D.cube);
   jeune=r=>["Moins de 18","18-34","35-49"].includes(r.a),
   ok50=D.delais.filter(d=>d!=="Même jour").every(d=>taux(all.filter(r=>r.d===d&&jeune(r)))>taux(all.filter(r=>r.d===d&&!jeune(r)))),
   dernier=D.delais[D.delais.length-1],premier=D.delais[0],
-  tousAges=D.ages.every(a=>taux(all.filter(r=>r.a===a&&r.d===dernier))>taux(all.filter(r=>r.a===a&&r.d===premier))),
-  Q=[["Le délai change-t-il les absences ?","Oui","",f(dl[0].taux)+" → "+f(dl[3].taux),"du jour même à plus de 30 jours"],
-  ["L'âge change-t-il les absences ?","Un peu","p",f(aH.taux)+" vs "+f(aB.taux),aH.nom+" contre "+aB.nom],
-  ["Délai ou seulement l'âge ?","Le délai",tousAges?"":"p","Le délai",tousAges?"joue dans toutes les tranches d'âge":"joue dans la plupart des tranches d'âge"],
-  ["Le SMS réduit-il les absences ?","Pas démontré","n",f(sa)+" vs "+f(sb),"brut"+(sa>sb?" (trompeur)":"")+". À délai égal : "+dif("1-7 jours")+" / "+dif("8-30 jours")+" / "+dif("Plus de 30 jours")+" pts"],
-  ["L'aide change-t-elle les absences ?",Math.abs(ai[0].taux-ai[1].taux)<5?"Écart faible":"Écart net","n",f(ai[0].taux)+" vs "+f(ai[1].taux),"avec aide contre sans aide"]];
-  Q.forEach(t=>{const e=document.createElement("div");e.className="fait";e.innerHTML="<small>"+t[0]+"</small><span class='vd "+t[2]+"'>"+t[1]+"</span><b>"+t[3]+"</b><span>"+t[4]+"</span>";$("faits").appendChild(e)});
-  $("c2").innerHTML=["<b>Le délai</b> est le facteur le plus lié aux absences : "+f(dl[0].taux)+" le jour même contre "+f(dl[3].taux)+" au-delà de 30 jours.","<b>L'âge</b> joue moins ("+c1(amp(ag))+" points d'écart).","<b>Le SMS</b> ne peut pas être jugé avec ces données : la comparaison brute est trompeuse.","Ce sont des liens observés, pas des causes."].map(t=>"<li>"+t+"</li>").join("");
+  tousAges=D.ages.every(a=>taux(all.filter(r=>r.a===a&&r.d===dernier))>taux(all.filter(r=>r.a===a&&r.d===premier)));
+  const EF=D.modele.effets,CAP={"delai Plus de 30 jours":["Délai d'attente","plus de 30 jours, contre un rendez-vous le jour même"],"aide":["Aide sociale","avec aide, contre sans aide"],"sms":["SMS de rappel","SMS reçu, rendez-vous à plus de 7 jours"],"age_10ans":["Âge","10 ans de plus"]};
+  const LG=Object.keys(CAP).map(k=>{const r=EF.find(z=>z.cle===k);return r?{k,pts:r.pts,nom:CAP[k][0],sous:CAP[k][1]}:null}).filter(Boolean).sort((u,v)=>Math.abs(v.pts)-Math.abs(u.pts));
+  const mxg=Math.max(1,...LG.map(g=>Math.abs(g.pts)));
+  LG.forEach((g,i)=>{const e=document.createElement("div");e.className="frow"+(i===0?" top":"");const w=Math.max(2,50*Math.abs(g.pts)/mxg),pos=g.pts>=0,col=pos?ORANGE:"#10A89A";
+    e.innerHTML="<div class='fn'><b>"+g.nom+"</b><span>"+g.sous+"</span></div><div class='fb'><u></u><i style='width:"+w+"%;"+(pos?"left:50%":"right:50%")+";background:"+col+"'></i></div><div class='fv' style='color:"+(pos?"#C2310F":"#0B7A70")+"'>"+(pos?"+":"−")+c1(Math.abs(g.pts))+" pt"+(Math.abs(g.pts)>=1.95?"s":"")+"</div>";$("faits").appendChild(e)});
   const LL=(id,a)=>{$(id).innerHTML=a.map(t=>"<li>"+t+"</li>").join("")},
   sh=(r,k)=>nf(somme(r)[k]),
   tp=D.delais.length-1,
-  pA=dl[tp].abs/somme(all)[1]*100,pR=dl[tp].rdv/somme(all)[0]*100;
+  SA=somme(all),zs=dl.map(z=>({nom:z.nom,pR:100*z.rdv/SA[0],pA:100*z.abs/SA[1]})),zt=zs.reduce((u,v)=>(v.pA-v.pR>u.pA-u.pR)?v:u),pA=zt.pA,pR=zt.pR;
   LL("c-delai",["<b>"+(dl[3].taux>dl[0].taux+2?"Oui.":"Écart faible.")+"</b> "+f(dl[0].taux)+" d'absence le jour même contre "+f(dl[3].taux)+" au-delà de 30 jours ("+c1(amp(dl))+" points).","Lien observé, pas une cause démontrée.","Hypothèse : un rendez-vous pris pour le jour même répond à un besoin pressant ; un rendez-vous lointain est plus facile à oublier. Le motif de consultation n'est pas dans les données : je ne peux pas le vérifier."]);
   LL("c-age",["<b>Un peu.</b> "+aH.nom+" : "+f(aH.taux)+" ; "+aB.nom+" : "+f(aB.taux)+" ("+c1(amp(ag))+" points).","L'écart est plus faible que celui du délai.","Les données ne disent pas pourquoi : disponibilité et type de consultation peuvent jouer."]);
   LL("c-grille",[tousAges?"<b>Le délai.</b> Il est associé à plus d'absences dans toutes les tranches d'âge : ce n'est pas seulement un effet de l'âge.":"<b>Le délai</b> joue dans la plupart des tranches d'âge.",ok50?"Hors jour même, les moins de 50 ans s'absentent davantage que les 50 ans et plus.":"",
    "Je n'ai croisé que deux facteurs : d'autres (quartier, motif de consultation) peuvent jouer."].filter(Boolean));
   LL("c-sms",["<b>Pas démontré.</b> En brut : "+f(sa)+" d'absence avec SMS contre "+f(sb)+" sans"+(sa>sb?" (trompeur : les SMS partent surtout pour les rendez-vous lointains)":"")+".","À délai égal : "+dif("1-7 jours")+" (1-7 j), "+dif("8-30 jours")+" (8-30 j), "+dif("Plus de 30 jours")+" (plus de 30 j) points.","Je ne sais pas qui reçoit un SMS ni selon quels critères : ces données ne permettent pas de trancher."]);
-  LL("c-aide",["<b>Écart "+(Math.abs(ai[0].taux-ai[1].taux)<5?"faible":"net")+".</b> Avec aide : "+f(ai[0].taux)+" ; sans aide : "+f(ai[1].taux)+" ("+c1(Math.abs(ai[0].taux-ai[1].taux))+" points).","Les patients avec aide sont plus jeunes et ont des délais un peu plus courts.","La variable est mal documentée : à interpréter avec prudence."]);
-  LL("c-part",["<b>"+dl[tp].nom+" :</b> "+pR.toFixed(1).replace(".",",")+" % des rendez-vous mais "+pA.toFixed(1).replace(".",",")+" % des absences.","Quand la part des absences dépasse celle des rendez-vous, ce délai est « sur-représenté » dans les absences."]);
+  LL("c-aide",["<b>Écart "+(Math.abs(ai[0].taux-ai[1].taux)<2?"faible":(Math.abs(ai[0].taux-ai[1].taux)<8?"modéré":"net"))+".</b> Avec aide : "+f(ai[0].taux)+" ; sans aide : "+f(ai[1].taux)+" ("+c1(Math.abs(ai[0].taux-ai[1].taux))+" points).","Les patients avec aide sont plus jeunes et ont des délais un peu plus courts.","La variable est mal documentée : à interpréter avec prudence."]);
+  LL("c-part",["<b>"+zt.nom+" :</b> "+pR.toFixed(1).replace(".",",")+" % des rendez-vous mais "+pA.toFixed(1).replace(".",",")+" % des absences : c'est le délai le plus sur-représenté dans les absences.","Quand la part des absences dépasse celle des rendez-vous, ce délai pèse plus que son poids dans l'activité."]);
 })();
+function modele(){const M=D.modele,c2=x=>x.toFixed(2).replace(".",","),vert="#10A89A",gris="#94a3b8";
+  const s=$("g-forest");s.innerHTML="";const rows=M.effets,h=27,top=12,xz=360,
+    mxp=Math.max(10,...rows.map(r=>Math.abs(r.pts)))*1.15,sc=v=>v/mxp*215,fin=top+h*rows.length,sg=v=>(v>=0?"+":"−")+c1(Math.abs(v))+" pt";
+  s.setAttribute("viewBox","0 0 640 "+(fin+34));
+  el(s,"line",{x1:xz,x2:xz,y1:4,y2:fin,stroke:"#475569","stroke-width":1.5});
+  rows.forEach((r,i)=>{const y=top+h*i+h/2,c=Math.abs(r.pts)<.5?gris:(r.pts>0?ORANGE:vert),w=Math.max(Math.abs(sc(r.pts)),1.5);
+    el(s,"text",{x:0,y:y+4,style:"font-weight:600"},r.nom);
+    const b=el(s,"rect",{x:r.pts>=0?xz:xz-w,y:y-8,width:w,height:16,fill:c,rx:3});
+    el(s,"text",{x:r.pts>=0?xz+w+5:xz-w-5,y:y+4,"text-anchor":r.pts>=0?"start":"end",style:"font-weight:700"},sg(r.pts));
+    const hit=el(s,"rect",{x:0,y:y-h/2,width:640,height:h,fill:"transparent"});
+    survol(hit,"<b>"+r.nom+"</b><br>"+(r.pts>=0?"+":"−")+c1(Math.abs(r.pts))+" points de taux d'absence")});
+  el(s,"text",{x:xz-8,y:fin+22,"text-anchor":"end",style:"fill:#10A89A"},"← moins d'absences");el(s,"text",{x:xz+8,y:fin+22,style:"fill:#E4572E"},"plus d'absences →");
+  const g=k=>M.effets.find(r=>r.cle===k),d3=g("delai Plus de 30 jours"),sm=g("sms"),ag=g("age_10ans");
+  $("c-forest").innerHTML=["<b>Le délai pèse le plus :</b> rendez-vous à plus de 30 jours, "+(d3?sg(d3.pts):"")+" d'absence par rapport à un rendez-vous le jour même, à profil comparable.",
+    sm?"<b>Le SMS</b> est associé à "+c1(Math.abs(sm.pts))+" points d'absence en moins pour les rendez-vous à plus de 7 jours.":"",
+    ag?"<b>L'âge</b> : "+c1(Math.abs(ag.pts))+" points d'absence en moins pour 10 ans de plus.":"",
+    (g("aide")&&g("alcool"))?"<b>Aide sociale</b> ("+sg(g("aide").pts)+") et <b>alcoolisme</b> ("+sg(g("alcool").pts)+") sont aussi liés à plus d'absences. Ils comptent dans le modèle, mais l'alcoolisme concerne peu de rendez-vous"+(M.prev.alcool!=null?" ("+c1(M.prev.alcool)+" %)":"")+" : son poids sur le total reste limité.":"",
+    "Le sexe et le jour de la semaine ont peu d'effet. Ce sont des associations, pas des causes."].filter(Boolean).map(t=>"<li>"+t+"</li>").join("");
+  const s2=$("g-pred");s2.innerHTML="";const W=560,H2=240,m={l:40,r:10,t:18,b:42},mx=Math.max(10,...M.brut,...M.pred)*1.18,y=v=>H2-m.b-v/mx*(H2-m.t-m.b),bw=(W-m.l-m.r)/D.delais.length;
+  grid(s2,m,W,H2,mx,y);
+  D.delais.forEach((d,i)=>{[[M.brut[i],BLEU,"Observé"],[M.pred[i],ORANGE,"Prédit par le modèle"]].forEach(([v,c,nom],j)=>{const w=bw*.36,x=m.l+i*bw+bw*.12+j*w;
+    const b=el(s2,"rect",{x,y:y(v),width:w,height:y(0)-y(v),fill:c,rx:3});survol(b,"<b>"+d+" · "+nom+"</b><br>"+f(v));
+    el(s2,"text",{x:x+w/2,y:y(v)-4,"text-anchor":"middle",style:"font-size:11px;font-weight:700"},c1(v))});
+    el(s2,"text",{x:m.l+i*bw+bw/2,y:H2-m.b+16,"text-anchor":"middle"},d)});
+  $("c-pred").innerHTML=["À profil comparable, le taux d'absence prédit passe de <b>"+f(M.pred[0])+"</b> le jour même à <b>"+f(M.pred[3])+"</b> au-delà de 30 jours.",
+    Math.max(...M.brut.map((v,i)=>Math.abs(v-M.pred[i])))<3?"Les taux prédits sont proches des taux observés : le délai reste très lié aux absences quand l'âge, le SMS et les autres variables sont pris en compte.":"Les taux prédits diffèrent des taux observés : une partie de l'écart du délai vient des autres variables (âge, SMS…).",
+    "<b>SMS</b> : pour les rendez-vous à plus de 7 jours, "+f(M.sms_sans)+" d'absences prédites sans SMS contre "+f(M.sms_avec)+" avec SMS. Une association à tester, pas une preuve."].map(t=>"<li>"+t+"</li>").join("");
+  $("auc").innerHTML="<div class='gros'>"+c2(M.auc)+"</div><div class='gt'>"+(Math.abs(M.auc-M.auc_test)<.02?"Sur un jeu de test : <b>"+c2(M.auc_test)+"</b>. Valeur proche : le modèle n'est pas « appris par cœur ». ":"Sur un jeu de test : <b>"+c2(M.auc_test)+"</b>. Valeur différente : le modèle est peut-être trop ajusté à ces données. ")+"Correct mais modeste : il aide à comprendre, il ne prédit pas chaque absence.</div>";
+  $("c-auc").innerHTML="";}
 document.querySelectorAll("#onglets button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#onglets button").forEach(x=>x.classList.toggle("on",x===b));
-  document.querySelectorAll(".onglet").forEach(s=>s.classList.toggle("on",s.id==="t-"+b.dataset.t))});
+  document.querySelectorAll(".onglet").forEach(s=>s.classList.toggle("on",s.id==="t-"+b.dataset.t));document.querySelector(".filtres").style.display=b.dataset.t==="me"?"none":""});
 $("csv").onclick=()=>{const l=["tranche_age;tranche_delai;aide;sms;semaine;rendez_vous;absents"].concat(D.cube.map(r=>[r.a,r.d,r.h,r.s,D.semaines[r.w],r.n,r.x].join(";")));
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([l.join("\n")],{type:"text/csv"}));a.download="absences_agregees.csv";a.click()};
-["f-age","f-delai","f-aide","f-sms","f-sem"].forEach(i=>$(i).onchange=maj);$("f-txt").oninput=tableau;
-$("reset").onclick=()=>{["f-age","f-delai","f-aide","f-sms","f-sem"].forEach(i=>$(i).value="");$("f-txt").value="";maj()};
+["f-age","f-delai","f-aide","f-sms","f-sem"].forEach(i=>$(i).onchange=maj);
+$("reset").onclick=()=>{["f-age","f-delai","f-aide","f-sms","f-sem"].forEach(i=>$(i).value="");maj()};
+modele();
 maj();
 </script></html>"""
 

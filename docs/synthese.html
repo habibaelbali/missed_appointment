@@ -1,0 +1,91 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rendez-vous médicaux manqués · Synthèse</title>
+<style>
+:root{--marine:#1F4F82;--corail:#FF5A36;--teal:#10A89A;--gris:#B8C2CF;--ink:#1F2937;--mute:#6B7280;--fond:#F5F6F8;--trait:#E3E7EC}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--fond);line-height:1.5}
+.wrap{max-width:1500px;margin:0 auto;padding:0 22px}
+header{background:var(--marine);color:#fff;padding:22px 0 26px}
+.hero{display:grid;grid-template-columns:1.1fr 1.5fr;gap:34px;align-items:center}
+.kick{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
+.big{font-size:clamp(2.6rem,6vw,4rem);font-weight:800;line-height:1;color:var(--corail);margin:6px 0 2px;letter-spacing:-.02em}
+h1{font-size:clamp(1.1rem,2.2vw,1.45rem);line-height:1.25;margin:0 0 10px;font-weight:700}
+.prob{margin:0 0 8px;max-width:560px;opacity:.9;font-size:.92rem}
+.meta{font-size:.8rem;opacity:.6}
+.cases{display:flex;gap:10px;justify-content:flex-end}
+.cases i{display:block;width:clamp(36px,7vw,68px);aspect-ratio:1;border-radius:12px;background:rgba(255,255,255,.18)}
+.cases i.x{background:var(--corail)}
+.legende{font-size:.85rem;opacity:.75;text-align:right;margin-top:10px}
+.chiffres{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.chiffres div{padding:16px 20px;border-radius:12px;background:#fff;border-top:5px solid var(--marine);box-shadow:0 2px 8px rgba(15,42,74,.08)}
+.chiffres div.c{border-top-color:var(--corail)}.chiffres div.t{border-top-color:var(--teal)}
+.chiffres b{display:block;font-size:1.7rem;line-height:1.1;color:var(--marine);font-weight:800}.chiffres .c b{color:var(--corail)}
+.chiffres span{font-size:.85rem;color:var(--mute)}
+.grille{display:grid;grid-template-columns:1.25fr 1.25fr 1.25fr .95fr;gap:16px;margin:20px 0 16px}
+section{background:#fff;border-radius:12px;padding:18px 18px;border-top:5px solid var(--marine);box-shadow:0 2px 8px rgba(15,42,74,.06)}
+section.o{border-top-color:var(--corail)}section.v{border-top-color:var(--teal)}
+h2{font-size:1.12rem;line-height:1.25;margin:0 0 6px;color:var(--marine);font-weight:800}
+section>p{margin:0 0 10px;color:#374151;font-size:.86rem}
+.ligne{display:grid;grid-template-columns:130px 1fr 56px;gap:10px;align-items:center;margin:9px 0}
+.ligne.p{grid-template-columns:80px 1fr 62px}
+.nom{font-weight:600;font-size:.9rem}.nom small{display:block;font-weight:400;color:var(--mute);font-size:.74rem}
+.piste{background:#EEF1F5;border-radius:6px;height:24px;overflow:hidden}
+.barre{height:100%;border-radius:5px;transform-origin:left;animation:grow .8s ease-out both}
+.marine{background:var(--marine)}.teal{background:var(--teal)}.corail{background:var(--corail)}.gris{background:var(--gris)}
+.val{font-weight:700;text-align:right}
+h3{font-size:.86rem;margin:16px 0 2px;color:var(--mute);font-weight:600}
+.petit{font-size:.82rem;color:var(--mute)}
+.act{margin:0;padding:0;list-style:none}.act li{margin:0 0 14px;padding-left:14px;border-left:4px solid var(--corail)}
+.act b{display:block}.act span{display:block;font-size:.86rem;color:var(--mute)}
+.verif{font-size:.88rem;color:#374151;margin:0 0 18px}
+.liens{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.liens a{padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:600;font-size:.9rem;border:1px solid var(--marine);color:var(--marine)}
+.liens a.p{background:var(--marine);color:#fff}
+.lim{font-size:.76rem;color:var(--mute);padding:0 0 28px;margin:0}
+svg{width:100%;height:auto;display:block}.ax{font-size:13.5px;fill:#6B7280}.vl{font-size:14px;font-weight:800;fill:#0F2A4A}.cv{font-size:15px;font-weight:800}
+.anneau{max-width:150px;margin-left:auto}
+.qu{font-size:.74rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--corail);margin:0 0 6px}section.v .qu{color:var(--teal)}
+.alerte{background:#FFE3DB;color:#C2310F;font-weight:800;padding:1px 6px;border-radius:4px}
+.concl{background:#E4EDF7;color:var(--ink);border-left:6px solid var(--marine);border-radius:12px;padding:18px 24px;margin:0 0 16px;display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center}
+.concl b.t{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--marine)}
+.concl p{margin:0;font-size:1.02rem;line-height:1.5}.concl strong{color:var(--marine);background:#C5DAF0;padding:1px 6px;border-radius:4px}
+@keyframes grow{from{transform:scaleX(0)}to{transform:none}}
+@media(max-width:1100px){.grille{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}}
+@media print{@page{size:A4 landscape;margin:8mm}body{background:#fff}.liens{display:none}}
+@media(max-width:700px){.grille,.chiffres,.hero{grid-template-columns:1fr}.cases,.legende{justify-content:flex-start;text-align:left}.ligne{grid-template-columns:110px 1fr 54px}}
+@media(prefers-reduced-motion:reduce){.barre{animation:none}}
+</style>
+<header><div class="wrap hero">
+<div><div class="kick">Analyse de données de santé · Habiba El Bali</div>
+<div class="big">1 sur 5</div>
+<h1>des rendez-vous médicaux ne sont pas honorés</h1>
+<p class="prob">Chaque rendez-vous manqué est un créneau perdu pour le patient, pour l'équipe soignante et pour ceux qui attendaient une place. Qui s'absente, et que faire ?</p>
+<div class="meta">110 521 rendez-vous · du 29/04/2016 au 08/06/2016 · données publiques (système de santé brésilien)</div></div>
+<div class="chiffres">
+<div class="c"><b>22 314</b><span>rendez-vous manqués sur 110 521 (soit 20,2 %)</span></div>
+<div><b>4,6 % → 33,0 %</b><span>d'absence : rendez-vous le jour même, puis plus d'un mois à l'avance</span></div>
+<div class="t"><b>10 jours</b><span>entre la prise du rendez-vous et la consultation, en moyenne</span></div>
+</div>
+</div></header>
+
+<main class="wrap">
+<div class="grille">
+<section class="o"><div class="qu">Le délai d'attente change-t-il les absences ?</div><h2>Plus le rendez-vous est lointain, plus on s'absente</h2><p>Le jour même, 4,6 % des rendez-vous sont manqués. Au-delà d'un mois, 33,0 %.</p><svg viewBox="0 0 520 340" role="img" aria-label="Taux d'absence selon le délai"><line x1="42" x2="504" y1="294.0" y2="294.0" stroke="#E3E7EC"/><text x="36" y="298.0" text-anchor="end" class="ax">0 %</text><line x1="42" x2="504" y1="241.2" y2="241.2" stroke="#E3E7EC"/><text x="36" y="245.2" text-anchor="end" class="ax">10 %</text><line x1="42" x2="504" y1="188.4" y2="188.4" stroke="#E3E7EC"/><text x="36" y="192.4" text-anchor="end" class="ax">20 %</text><line x1="42" x2="504" y1="135.6" y2="135.6" stroke="#E3E7EC"/><text x="36" y="139.6" text-anchor="end" class="ax">30 %</text><line x1="42" x2="504" y1="82.8" y2="82.8" stroke="#E3E7EC"/><text x="36" y="86.8" text-anchor="end" class="ax">40 %</text><line x1="42" x2="504" y1="30.0" y2="30.0" stroke="#E3E7EC"/><text x="36" y="34.0" text-anchor="end" class="ax">50 %</text><polygon points="75.0,294.0 75.0,269.5 141.0,173.1 207.0,160.9 273.0,133.1 339.0,121.9 405.0,113.7 471.0,143.8 471.0,294.0" fill="#FF5A36" opacity=".13"/><polyline points="75.0,269.5 141.0,173.1 207.0,160.9 273.0,133.1 339.0,121.9 405.0,113.7 471.0,143.8" fill="none" stroke="#FF5A36" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="75.0" cy="269.5" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="75.0" y="257.5" text-anchor="middle" class="vl">4,6 %</text><text x="75.0" y="312" text-anchor="middle" class="ax">Jour même</text><circle cx="141.0" cy="173.1" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="141.0" y="161.1" text-anchor="middle" class="vl">22,9 %</text><text x="141.0" y="312" text-anchor="middle" class="ax">1-3</text><circle cx="207.0" cy="160.9" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="207.0" y="148.9" text-anchor="middle" class="vl">25,2 %</text><text x="207.0" y="312" text-anchor="middle" class="ax">4-7</text><circle cx="273.0" cy="133.1" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="273.0" y="121.1" text-anchor="middle" class="vl">30,5 %</text><text x="273.0" y="312" text-anchor="middle" class="ax">8-14</text><circle cx="339.0" cy="121.9" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="339.0" y="109.9" text-anchor="middle" class="vl">32,6 %</text><text x="339.0" y="312" text-anchor="middle" class="ax">15-30</text><circle cx="405.0" cy="113.7" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="405.0" y="101.7" text-anchor="middle" class="vl">34,2 %</text><text x="405.0" y="312" text-anchor="middle" class="ax">31-60</text><circle cx="471.0" cy="143.8" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/><text x="471.0" y="131.8" text-anchor="middle" class="vl">28,4 %</text><text x="471.0" y="312" text-anchor="middle" class="ax">60 j +</text></svg></section>
+<section><div class="qu">Qui s'absente le plus ?</div><h2>Les 18-34 ans s'absentent le plus</h2><p>24,0 % chez les 18-34 ans, 15,5 % chez les 65 ans et plus. L'écart reste visible à délai égal : jusqu'à 16,5 points pour les rendez-vous pris plus d'un mois à l'avance.</p><svg viewBox="0 0 520 342" role="img" aria-label="Taux d'absence par âge et par délai"><text x="155.2" y="22" text-anchor="middle" class="ax">Même jour</text><text x="257.8" y="22" text-anchor="middle" class="ax">1-7 jours</text><text x="360.2" y="22" text-anchor="middle" class="ax">8-30 jours</text><text x="462.8" y="22" text-anchor="middle" class="ax">Plus de 30 jours</text><text x="96" y="68.0" text-anchor="end" class="ax">Moins de 18</text><rect x="106.0" y="36" width="98.5" height="56" rx="6" fill="rgb(255,210,197)"/><text x="155.2" y="68.0" text-anchor="middle" class="cv" fill="#0F2A4A">6,9</text><rect x="208.5" y="36" width="98.5" height="56" rx="6" fill="rgb(255,137,111)"/><text x="257.8" y="68.0" text-anchor="middle" class="cv" fill="#fff">26,9</text><rect x="311.0" y="36" width="98.5" height="56" rx="6" fill="rgb(217,85,52)"/><text x="360.2" y="68.0" text-anchor="middle" class="cv" fill="#fff">34,4</text><rect x="413.5" y="36" width="98.5" height="56" rx="6" fill="rgb(190,50,37)"/><text x="462.8" y="68.0" text-anchor="middle" class="cv" fill="#fff">39,1</text><text x="96" y="128.0" text-anchor="end" class="ax">18-34</text><rect x="106.0" y="96" width="98.5" height="56" rx="6" fill="rgb(255,219,208)"/><text x="155.2" y="128.0" text-anchor="middle" class="cv" fill="#0F2A4A">4,6</text><rect x="208.5" y="96" width="98.5" height="56" rx="6" fill="rgb(244,120,68)"/><text x="257.8" y="128.0" text-anchor="middle" class="cv" fill="#fff">29,7</text><rect x="311.0" y="96" width="98.5" height="56" rx="6" fill="rgb(200,63,42)"/><text x="360.2" y="128.0" text-anchor="middle" class="cv" fill="#fff">37,3</text><rect x="413.5" y="96" width="98.5" height="56" rx="6" fill="rgb(185,43,33)"/><text x="462.8" y="128.0" text-anchor="middle" class="cv" fill="#fff">40,0</text><text x="96" y="188.0" text-anchor="end" class="ax">35-49</text><rect x="106.0" y="156" width="98.5" height="56" rx="6" fill="rgb(255,223,212)"/><text x="155.2" y="188.0" text-anchor="middle" class="cv" fill="#0F2A4A">3,5</text><rect x="208.5" y="156" width="98.5" height="56" rx="6" fill="rgb(255,143,117)"/><text x="257.8" y="188.0" text-anchor="middle" class="cv" fill="#fff">25,5</text><rect x="311.0" y="156" width="98.5" height="56" rx="6" fill="rgb(228,99,58)"/><text x="360.2" y="188.0" text-anchor="middle" class="cv" fill="#fff">32,6</text><rect x="413.5" y="156" width="98.5" height="56" rx="6" fill="rgb(218,87,53)"/><text x="462.8" y="188.0" text-anchor="middle" class="cv" fill="#fff">34,2</text><text x="96" y="248.0" text-anchor="end" class="ax">50-64</text><rect x="106.0" y="216" width="98.5" height="56" rx="6" fill="rgb(255,223,212)"/><text x="155.2" y="248.0" text-anchor="middle" class="cv" fill="#0F2A4A">3,5</text><rect x="208.5" y="216" width="98.5" height="56" rx="6" fill="rgb(255,163,141)"/><text x="257.8" y="248.0" text-anchor="middle" class="cv" fill="#0F2A4A">19,8</text><rect x="311.0" y="216" width="98.5" height="56" rx="6" fill="rgb(255,143,117)"/><text x="360.2" y="248.0" text-anchor="middle" class="cv" fill="#fff">25,4</text><rect x="413.5" y="216" width="98.5" height="56" rx="6" fill="rgb(255,144,118)"/><text x="462.8" y="248.0" text-anchor="middle" class="cv" fill="#fff">25,2</text><text x="96" y="308.0" text-anchor="end" class="ax">65 et +</text><rect x="106.0" y="276" width="98.5" height="56" rx="6" fill="rgb(255,226,216)"/><text x="155.2" y="308.0" text-anchor="middle" class="cv" fill="#0F2A4A">2,6</text><rect x="208.5" y="276" width="98.5" height="56" rx="6" fill="rgb(255,167,146)"/><text x="257.8" y="308.0" text-anchor="middle" class="cv" fill="#0F2A4A">18,8</text><rect x="311.0" y="276" width="98.5" height="56" rx="6" fill="rgb(255,152,128)"/><text x="360.2" y="308.0" text-anchor="middle" class="cv" fill="#fff">22,8</text><rect x="413.5" y="276" width="98.5" height="56" rx="6" fill="rgb(255,150,125)"/><text x="462.8" y="308.0" text-anchor="middle" class="cv" fill="#fff">23,5</text></svg><p class="petit" style="margin-top:8px">Plus la case est foncée, plus on s'absente. Taux en %.</p></section>
+<section class="v"><div class="qu">Le SMS de rappel réduit-il les absences ?</div><h2>Le SMS : une comparaison trompeuse</h2>
+<p>Au total, les rendez-vous avec SMS sont plus souvent manqués (27,6 % contre 16,7 %). <span class="alerte">C'est trompeur</span> : les SMS partent surtout pour les rendez-vous lointains, où l'on s'absente déjà plus. <b>À délai égal, c'est l'inverse : les rendez-vous avec SMS sont moins souvent manqués.</b></p>
+<svg viewBox="0 0 520 276" role="img" aria-label="Taux d'absence avec et sans SMS, à délai égal"><circle cx="132" cy="12" r="6" fill="#9AA6B5"/><text x="144" y="16" class="ax">Sans SMS</text><circle cx="242" cy="12" r="6" fill="#10A89A"/><text x="254" y="16" class="ax">Avec SMS</text><text x="118" y="70.0" text-anchor="end" class="ax">1-7 jours</text><line x1="132" x2="500" y1="66.0" y2="66.0" stroke="#E3E7EC"/><line x1="226.5" x2="217.9" y1="66.0" y2="66.0" stroke="#0F2A4A" stroke-width="3" opacity=".35" stroke-linecap="round"/><circle cx="226.5" cy="66.0" r="9" fill="#9AA6B5"/><circle cx="217.9" cy="66.0" r="9" fill="#10A89A"/><text x="226.5" y="51.0" text-anchor="middle" class="vl" fill="#5B6676">24,4</text><text x="217.9" y="51.0" text-anchor="middle" class="vl" fill="#0B7A70">23,8</text><text x="118" y="142.0" text-anchor="end" class="ax">8-30 jours</text><line x1="132" x2="500" y1="138.0" y2="138.0" stroke="#E3E7EC"/><line x1="386.9" x2="293.8" y1="138.0" y2="138.0" stroke="#0F2A4A" stroke-width="3" opacity=".35" stroke-linecap="round"/><circle cx="386.9" cy="138.0" r="9" fill="#9AA6B5"/><circle cx="293.8" cy="138.0" r="9" fill="#10A89A"/><text x="386.9" y="123.0" text-anchor="middle" class="vl" fill="#5B6676">35,6</text><text x="293.8" y="123.0" text-anchor="middle" class="vl" fill="#0B7A70">29,1</text><text x="118" y="214.0" text-anchor="end" class="ax">Plus de 30 jours</text><line x1="132" x2="500" y1="210.0" y2="210.0" stroke="#E3E7EC"/><line x1="414.1" x2="309.6" y1="210.0" y2="210.0" stroke="#0F2A4A" stroke-width="3" opacity=".35" stroke-linecap="round"/><circle cx="414.1" cy="210.0" r="9" fill="#9AA6B5"/><circle cx="309.6" cy="210.0" r="9" fill="#10A89A"/><text x="414.1" y="195.0" text-anchor="middle" class="vl" fill="#5B6676">37,5</text><text x="309.6" y="195.0" text-anchor="middle" class="vl" fill="#0B7A70">30,2</text></svg>
+<p class="petit" style="margin-top:10px">Pour les rendez-vous à plus de 7 jours, un calcul qui tient compte de l'âge et des autres facteurs donne 34,8 % d'absences sans SMS contre 30,2 % avec. Cela ne prouve pas que le SMS agit : il faut le tester.</p></section>
+<section class="o"><div class="qu">Que faire ?</div><h2>Ce que je propose</h2>
+<p>Deux actions simples, à tester avant de les généraliser.</p>
+<ul class="act">
+<li><b>Un rappel renforcé pour les rendez-vous pris plus d'une semaine à l'avance</b>Ils représentent 36 % des rendez-vous, avec les taux d'absence les plus élevés.<span>À mesurer : deux groupes tirés au hasard (avec et sans rappel), comparés sur le taux d'absence.</span></li>
+<li><b>Une liste d'attente pour combler les créneaux libérés</b>Environ 1 rendez-vous sur 5 n'est pas honoré : des créneaux se libèrent.<span>À mesurer : la part des créneaux libérés qui sont réattribués.</span></li>
+</ul></section>
+</div>
+
+<div class="concl"><b class="t">En résumé</b><p>Le <strong>délai d'attente</strong> est le facteur le plus lié aux absences (4,6 % le jour même, 33,0 % au-delà d'un mois). L'âge joue aussi : les 18-34 ans s'absentent le plus. Le SMS est une <strong>piste à tester</strong>, pas une preuve.</p></div>
+<div class="liens"><a class="p" href="index.html">Tableau de bord détaillé</a><a href="https://github.com/habibaelbali/missed_appointment">Code et notebook sur GitHub</a></div>
+<p class="lim"><b>Limites :</b> données brésiliennes sur environ 6 semaines, non transposables telles quelles à un hôpital français. Ce sont des liens observés, pas des causes. Un modèle statistique, qui compare des rendez-vous de profil comparable, confirme que le délai est le facteur le plus lié aux absences (détail dans le tableau de bord).<br><b>Source :</b> jeu de données public Kaggle · Python, SQL, pandas.</p>
+</main></html>

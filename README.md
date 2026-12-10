@@ -3,6 +3,8 @@
 Analyse de 110 521 rendez-vous médicaux (Python, SQL, pandas, matplotlib) pour
 comprendre ce qui est associé aux absences et proposer des pistes d'action simples.
 
+Tableau de bord interactif : habibaelbali.github.io/missed_appointment
+
 ## Pourquoi ce projet
 Dans un hôpital, un rendez-vous manqué est un créneau perdu pour le patient, pour
 l'équipe soignante et pour ceux qui attendaient une place. Anticiper une absence pour
