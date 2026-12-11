@@ -380,8 +380,13 @@ def svg_ecarts():
         o.append('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" stroke="#E3E7EC"/>' % (ml, W - mr, y, y))
         o.append('<line x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f" stroke="#0F2A4A" stroke-width="3" opacity=".35" stroke-linecap="round"/>' % (px(a), px(b), y, y))
         o.append('<circle cx="%.1f" cy="%.1f" r="9" fill="#9AA6B5"/><circle cx="%.1f" cy="%.1f" r="9" fill="#10A89A"/>' % (px(a), y, px(b), y))
+        proche = abs(px(a) - px(b)) < 46  # valeurs très proches : on écarte les étiquettes
         for v, c in ((a, "#5B6676"), (b, "#0B7A70")):
-            o.append('<text x="%.1f" y="%.1f" text-anchor="middle" class="vl" fill="%s">%s</text>' % (px(v), y - 15, c, fr(v)))
+            if proche:
+                gauche = v <= min(a, b)
+                o.append('<text x="%.1f" y="%.1f" text-anchor="%s" class="vl" fill="%s">%s</text>' % (px(v) + (-12 if gauche else 12), y - 15, "end" if gauche else "start", c, fr(v)))
+            else:
+                o.append('<text x="%.1f" y="%.1f" text-anchor="middle" class="vl" fill="%s">%s</text>' % (px(v), y - 15, c, fr(v)))
     o.append('</svg>')
     return "".join(o)
 
@@ -437,7 +442,7 @@ h1{font-size:clamp(1.1rem,2.2vw,1.45rem);line-height:1.25;margin:0 0 10px;font-w
 .chiffres{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .chiffres div{padding:16px 20px;border-radius:12px;background:#fff;border-top:5px solid var(--marine);box-shadow:0 2px 8px rgba(15,42,74,.08)}
 .chiffres div.c{border-top-color:var(--corail)}.chiffres div.t{border-top-color:var(--teal)}
-.chiffres b{display:block;font-size:1.7rem;line-height:1.1;color:var(--marine);font-weight:800}.chiffres .c b{color:var(--corail)}
+.chiffres b{display:block;white-space:nowrap;font-size:clamp(1.25rem,2.1vw,1.7rem);line-height:1.1;color:var(--marine);font-weight:800}.chiffres .c b{color:var(--corail)}
 .chiffres span{font-size:.85rem;color:var(--mute)}
 .grille{display:grid;grid-template-columns:1.25fr 1.25fr 1.25fr .95fr;gap:16px;margin:20px 0 16px}
 section{background:#fff;border-radius:12px;padding:18px 18px;border-top:5px solid var(--marine);box-shadow:0 2px 8px rgba(15,42,74,.06)}
