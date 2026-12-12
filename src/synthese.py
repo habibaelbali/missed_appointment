@@ -318,10 +318,10 @@ def svg_courbe():
         o.append('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" stroke="#E3E7EC"/><text x="%d" y="%.1f" text-anchor="end" class="ax">%d %%</text>' % (ml, W - mr, py(t), py(t), ml - 6, py(t) + 4, t))
     pts = [(px(i), py(float(v) * 100)) for i, v in enumerate(g["mean"])]
     aire = " ".join("%.1f,%.1f" % q for q in [(pts[0][0], py(0))] + pts + [(pts[-1][0], py(0))])
-    o.append('<polygon points="%s" fill="#FF5A36" opacity=".13"/>' % aire)
-    o.append('<polyline points="%s" fill="none" stroke="#FF5A36" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>' % " ".join("%.1f,%.1f" % q for q in pts))
+    o.append('<polygon points="%s" fill="#1D6E91" opacity=".13"/>' % aire)
+    o.append('<polyline points="%s" fill="none" stroke="#1D6E91" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>' % " ".join("%.1f,%.1f" % q for q in pts))
     for i, ((x, y), v) in enumerate(zip(pts, g["mean"])):
-        o.append('<circle cx="%.1f" cy="%.1f" r="6" fill="#fff" stroke="#FF5A36" stroke-width="3"/>' % (x, y))
+        o.append('<circle cx="%.1f" cy="%.1f" r="6" fill="#fff" stroke="#1D6E91" stroke-width="3"/>' % (x, y))
         o.append('<text x="%.1f" y="%.1f" text-anchor="middle" class="vl">%s %%</text>' % (x, y - 12, fr(float(v) * 100)))
         o.append('<text x="%.1f" y="%d" text-anchor="middle" class="ax">%s</text>' % (x, H - mb + 18, g.index[i]))
     o.append('</svg>')
@@ -351,9 +351,9 @@ def svg_carte():
                 o.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" rx="6" fill="#EEF1F5"/><text x="%.1f" y="%.1f" text-anchor="middle" class="ax">–</text>' % (x, y, cw - 4, ch - 4, x + (cw - 4) / 2, y + ch / 2 + 2))
                 continue
             k = max(0.0, min(1.0, float(v) / mx))
-            # du crème au corail puis au rouge brique
-            r, g_, b = (255, int(236 - 146 * k), int(228 - 174 * k)) if k < .7 else (int(255 - 70 * (k - .7) / .3), int(134 - 90 * (k - .7) / .3), int(74 - 40 * (k - .7) / .3))
-            clair = k < .55
+            # du bleu très clair au bleu foncé
+            r, g_, b = int(227 - 212 * k), int(240 - 164 * k), int(247 - 142 * k)
+            clair = k < .5
             o.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" rx="6" fill="rgb(%d,%d,%d)"/><text x="%.1f" y="%.1f" text-anchor="middle" class="cv" fill="%s">%s</text>' % (x, y, cw - 4, ch - 4, r, g_, b, x + (cw - 4) / 2, y + ch / 2 + 2, "#0F2A4A" if clair else "#fff", fr(float(v))))
     o.append('</svg>')
     return "".join(o)
@@ -372,14 +372,14 @@ def svg_ecarts():
     px = lambda v: ml + (W - ml - mr) * (v - lo) / (hi - lo)
     H = mt + rh * len(lignes) + 30
     o = ['<svg viewBox="0 0 %d %d" role="img" aria-label="Taux d\'absence avec et sans SMS, à délai égal">' % (W, H)]
-    o.append('<circle cx="%d" cy="12" r="6" fill="#9AA6B5"/><text x="%d" y="16" class="ax">Sans SMS</text><circle cx="%d" cy="12" r="6" fill="#10A89A"/><text x="%d" y="16" class="ax">Avec SMS</text>' % (ml, ml + 12, ml + 110, ml + 122))
+    o.append('<circle cx="%d" cy="12" r="6" fill="#9AA6B5"/><text x="%d" y="16" class="ax">Sans SMS</text><circle cx="%d" cy="12" r="6" fill="#2BA9A0"/><text x="%d" y="16" class="ax">Avec SMS</text>' % (ml, ml + 12, ml + 110, ml + 122))
     for i, g in enumerate(lignes):
         y = mt + rh * i + rh / 2
         a, b = float(sms_d.loc[g, 0]), float(sms_d.loc[g, 1])
         o.append('<text x="%d" y="%.1f" text-anchor="end" class="ax">%s</text>' % (ml - 14, y + 4, g))
         o.append('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" stroke="#E3E7EC"/>' % (ml, W - mr, y, y))
         o.append('<line x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f" stroke="#0F2A4A" stroke-width="3" opacity=".35" stroke-linecap="round"/>' % (px(a), px(b), y, y))
-        o.append('<circle cx="%.1f" cy="%.1f" r="9" fill="#9AA6B5"/><circle cx="%.1f" cy="%.1f" r="9" fill="#10A89A"/>' % (px(a), y, px(b), y))
+        o.append('<circle cx="%.1f" cy="%.1f" r="9" fill="#9AA6B5"/><circle cx="%.1f" cy="%.1f" r="9" fill="#2BA9A0"/>' % (px(a), y, px(b), y))
         proche = abs(px(a) - px(b)) < 46  # valeurs très proches : on écarte les étiquettes
         for v, c in ((a, "#5B6676"), (b, "#0B7A70")):
             if proche:
@@ -397,7 +397,7 @@ def svg_anneau():
     part = t_glob / 100 * c
     return ('<svg viewBox="0 0 220 220" role="img" aria-label="Part des rendez-vous manqués">'
             '<circle cx="110" cy="110" r="78" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="30"/>'
-            '<circle cx="110" cy="110" r="78" fill="none" stroke="#FF5A36" stroke-width="30" stroke-linecap="butt" '
+            '<circle cx="110" cy="110" r="78" fill="none" stroke="#1D6E91" stroke-width="30" stroke-linecap="butt" '
             'stroke-dasharray="%.1f %.1f" transform="rotate(-90 110 110)"/>'
             '<text x="110" y="112" text-anchor="middle" fill="#fff" style="font-size:44px;font-weight:800">%s %%</text>'
             '<text x="110" y="136" text-anchor="middle" fill="#fff" opacity=".75" style="font-size:14px">manqués</text></svg>') % (part, c - part, fr(t_glob, 0))
@@ -424,14 +424,14 @@ PAGE = r"""<!doctype html><html lang="fr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rendez-vous médicaux manqués · Synthèse</title>
 <style>
-:root{--marine:#1F4F82;--corail:#FF5A36;--teal:#10A89A;--gris:#B8C2CF;--ink:#1F2937;--mute:#6B7280;--fond:#F5F6F8;--trait:#E3E7EC}
+:root{--marine:#0F4C69;--corail:#1D6E91;--teal:#2BA9A0;--gris:#B8C2CF;--ink:#1F2937;--mute:#6B7280;--fond:#F5F6F8;--trait:#E3E7EC}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--fond);line-height:1.5}
 .wrap{max-width:1500px;margin:0 auto;padding:0 22px}
-header{background:var(--marine);color:#fff;padding:22px 0 26px}
+header{background:linear-gradient(135deg,#0F4C69,#1D6E91);color:#fff;padding:22px 0 26px}
 .hero{display:grid;grid-template-columns:1.1fr 1.5fr;gap:34px;align-items:center}
 .kick{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;opacity:.7}
-.big{font-size:clamp(2.6rem,6vw,4rem);font-weight:800;line-height:1;color:var(--corail);margin:6px 0 2px;letter-spacing:-.02em}
+.big{font-size:clamp(2.6rem,6vw,4rem);font-weight:800;line-height:1;color:#A8D8EE;margin:6px 0 2px;letter-spacing:-.02em}
 h1{font-size:clamp(1.1rem,2.2vw,1.45rem);line-height:1.25;margin:0 0 10px;font-weight:700}
 .prob{margin:0 0 8px;max-width:560px;opacity:.9;font-size:.92rem}
 .meta{font-size:.8rem;opacity:.6}
@@ -444,7 +444,7 @@ h1{font-size:clamp(1.1rem,2.2vw,1.45rem);line-height:1.25;margin:0 0 10px;font-w
 .chiffres div.c{border-top-color:var(--corail)}.chiffres div.t{border-top-color:var(--teal)}
 .chiffres b{display:block;white-space:nowrap;font-size:clamp(1.25rem,2.1vw,1.7rem);line-height:1.1;color:var(--marine);font-weight:800}.chiffres .c b{color:var(--corail)}
 .chiffres span{font-size:.85rem;color:var(--mute)}
-.grille{display:grid;grid-template-columns:1.25fr 1.25fr 1.25fr .95fr;gap:16px;margin:20px 0 16px}
+.grille{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:20px 0 16px}
 section{background:#fff;border-radius:12px;padding:18px 18px;border-top:5px solid var(--marine);box-shadow:0 2px 8px rgba(15,42,74,.06)}
 section.o{border-top-color:var(--corail)}section.v{border-top-color:var(--teal)}
 h2{font-size:1.12rem;line-height:1.25;margin:0 0 6px;color:var(--marine);font-weight:800}
@@ -468,10 +468,18 @@ h3{font-size:.86rem;margin:16px 0 2px;color:var(--mute);font-weight:600}
 svg{width:100%;height:auto;display:block}.ax{font-size:13.5px;fill:#6B7280}.vl{font-size:14px;font-weight:800;fill:#0F2A4A}.cv{font-size:15px;font-weight:800}
 .anneau{max-width:150px;margin-left:auto}
 .qu{font-size:.74rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--corail);margin:0 0 6px}section.v .qu{color:var(--teal)}
-.alerte{background:#FFE3DB;color:#C2310F;font-weight:800;padding:1px 6px;border-radius:4px}
-.concl{background:#E4EDF7;color:var(--ink);border-left:6px solid var(--marine);border-radius:12px;padding:18px 24px;margin:0 0 16px;display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center}
+.alerte{background:#DCEBF4;color:#0F4C69;font-weight:800;padding:1px 6px;border-radius:4px}
+.concl{background:#E3F0F7;color:var(--ink);border-left:6px solid var(--marine);border-radius:12px;padding:18px 24px;margin:0 0 16px;display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center}
 .concl b.t{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--marine)}
 .concl p{margin:0;font-size:1.02rem;line-height:1.5}.concl strong{color:var(--marine);background:#C5DAF0;padding:1px 6px;border-radius:4px}
+.prop{margin:0 0 16px}
+.pistes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:14px}
+.idee{background:linear-gradient(160deg,#E3F0F7,#fff);border:1px solid #C9E0EC;border-top:5px solid #1D6E91;border-radius:14px;padding:18px 20px;box-shadow:0 2px 6px #1D6E9122}
+.idee .num{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:#1D6E91;color:#fff;font-weight:800;font-size:1.05rem;margin-bottom:12px;box-shadow:0 2px 5px #1D6E9155}
+.idee b{display:block;font-size:1.08rem;color:#0F4C69;margin-bottom:6px}
+.idee p{margin:0 0 10px;font-size:.92rem;line-height:1.5;color:#1F2937}
+.idee .mes{display:block;font-size:.84rem;color:var(--mute);border-top:1px dashed #A9CBDD;padding-top:8px}
+@media(max-width:900px){.pistes{grid-template-columns:1fr}}
 @keyframes grow{from{transform:scaleX(0)}to{transform:none}}
 @media(max-width:1100px){.grille{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}}
 @media print{@page{size:A4 landscape;margin:8mm}body{background:#fff}.liens{display:none}}
@@ -499,13 +507,15 @@ svg{width:100%;height:auto;display:block}.ax{font-size:13.5px;fill:#6B7280}.vl{f
 <p>Au total, les rendez-vous avec SMS sont plus souvent manqués (__SMSAVEC__ % contre __SMSSANS__ %). <span class="alerte">C'est trompeur</span> : les SMS partent surtout pour les rendez-vous lointains, où l'on s'absente déjà plus. <b>__PHRASE_EGAL__</b></p>
 __ECARTS__
 <p class="petit" style="margin-top:10px">Pour les rendez-vous à plus de 7 jours, un calcul qui tient compte de l'âge et des autres facteurs donne __SSANS__ % d'absences sans SMS contre __SAVEC__ % avec. Cela ne prouve pas que le SMS agit : il faut le tester.</p></section>
-<section class="o"><div class="qu">Que faire ?</div><h2>Ce que je propose</h2>
-<p>Deux actions simples, à tester avant de les généraliser.</p>
-<ul class="act">
-<li><b>Un rappel renforcé pour les rendez-vous pris plus d'une semaine à l'avance</b>Ils représentent __PARTLOIN__ % des rendez-vous, avec les taux d'absence les plus élevés.<span>À mesurer : deux groupes tirés au hasard (avec et sans rappel), comparés sur le taux d'absence.</span></li>
-<li><b>Une liste d'attente pour combler les créneaux libérés</b>Environ 1 rendez-vous sur __SUR__ n'est pas honoré : des créneaux se libèrent.<span>À mesurer : la part des créneaux libérés qui sont réattribués.</span></li>
-</ul></section>
 </div>
+
+<section class="o prop"><div class="qu">Que faire ?</div><h2>Ce que je propose</h2>
+<p>Trois idées à essayer, puis à vérifier avant de les généraliser.</p>
+<div class="pistes">
+<div class="idee"><span class="num">1</span><b>Un rappel renforcé</b><p>Pour les rendez-vous pris plus d'une semaine à l'avance : ils représentent __PARTLOIN__ % des rendez-vous, avec les taux d'absence les plus élevés.</p><span class="mes">À mesurer : deux groupes tirés au hasard (avec et sans rappel), comparés sur le taux d'absence.</span></div>
+<div class="idee"><span class="num">2</span><b>Une liste d'attente</b><p>Pour proposer vite un créneau libéré à un autre patient, au lieu de le perdre. Environ 1 rendez-vous sur __SUR__ n'est pas honoré : des créneaux se libèrent.</p><span class="mes">À mesurer : la part des créneaux libérés qui sont réattribués.</span></div>
+<div class="idee"><span class="num">3</span><b>Tester le SMS</b><p>L'envoyer à un groupe tiré au hasard, puis comparer les absences avec le groupe sans SMS, car ces données ne permettent pas de conclure.</p><span class="mes">À mesurer : l'écart de taux d'absence entre les deux groupes.</span></div>
+</div></section>
 
 <div class="concl"><b class="t">En résumé</b><p>__CONCLUSION__</p></div>
 <div class="liens"><a class="p" href="index.html">Tableau de bord détaillé</a><a href="https://github.com/habibaelbali/missed_appointment">Code et notebook sur GitHub</a></div>

@@ -84,11 +84,10 @@ tâches de réorganisation qui prennent du temps.
   et dans l'onglet « Méthode et modèle » du tableau de bord.
 
 ## Pistes d'action (à tester, ce ne sont pas des résultats)
-1. Cibler les rendez-vous pris plus d'une semaine à l'avance avec un rappel renforcé.
-2. Prévoir une liste d'attente pour remplir les créneaux libérés, comme on cherche un
+1. Un rappel renforcé pour les rendez-vous pris plus d'une semaine à l'avance.
+2. Une liste d'attente pour remplir les créneaux libérés, comme on cherche un
    remplaçant quand un poste se libère.
-3. Porter une attention particulière aux 18-34 ans avec un rendez-vous lointain.
-4. Tester l'effet du SMS avec une expérience (envoi à un échantillon tiré au hasard),
+3. Tester l'effet du SMS avec une expérience (envoi à un échantillon tiré au hasard),
    car ces données ne permettent pas de trancher.
 
 ## Limites
