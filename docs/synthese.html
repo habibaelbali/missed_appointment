@@ -63,6 +63,13 @@ svg{width:100%;height:auto;display:block}.ax{font-size:13.5px;fill:#6B7280}.vl{f
 @media print{@page{size:A4 landscape;margin:8mm}body{background:#fff}.liens{display:none}}
 @media(max-width:700px){.grille,.chiffres,.hero{grid-template-columns:1fr}.cases,.legende{justify-content:flex-start;text-align:left}.ligne{grid-template-columns:110px 1fr 54px}}
 @media(prefers-reduced-motion:reduce){.barre{animation:none}}
+/* ---- Même style que le tableau de bord : cadres fins, plus d'espace, vert en touche vive ---- */
+body{background:#F6F9FB}
+.big{color:#7FE3D8}
+section{border-top:0!important;box-shadow:0 1px 3px #0d3b5522;border-radius:12px;padding:22px 24px}
+section .idee{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:10px 4px!important}
+section .idee .num{background:#2BA9A0!important;box-shadow:none!important}
+.grille{gap:26px}
 </style>
 <header><div class="wrap hero">
 <div><div class="kick">Analyse de données de santé · Habiba El Bali</div>

@@ -470,6 +470,25 @@ header{background:linear-gradient(135deg,#0F4C69,#1D6E91)}
 .g4.gm .forest .ak li:nth-child(n+3){display:list-item}
 #g-forest{flex:none;height:auto}
 #g-forest text{font-size:14px}
+/* ---- Version épurée : cadres seulement pour les chiffres clés (KPI), le reste sans cadre ni trait ---- */
+body{background:#F6F9FB}
+body .cc,body .carte,body .bloc,body .concl,body details.plus,body .fait,body .cote,body .synth,body .enjeu,body .desc,body .qa{background:transparent;box-shadow:none;border-radius:0;border:0}
+body .cc,body .carte{background:#fff;box-shadow:0 1px 3px #0d3b5522;border-radius:12px;padding:20px 22px}
+body .concl{padding:26px 6px 10px}
+body .ov{gap:30px}
+body .ovm{gap:40px}
+body .g4,body .g3{gap:40px}
+body .filtres{background:transparent;box-shadow:none;border-radius:0;border:0;border-bottom:2px solid #CFE0EA;padding:6px 0 20px;margin-bottom:28px}
+body .ak{border-top:0}
+body .kpi,body .kpi.o,body .kpi.v{background:#fff;box-shadow:0 1px 3px #0d3b5522;border-radius:12px;border:0;border-top:4px solid #9CC4DA;padding:16px 18px}
+body .kpi b{color:#1D6E91}
+body .kpi.grand{background:#1D6E91;border-top-color:#2BA9A0}
+body .kpi.grand small,body .kpi.grand span{color:#e6f1f7}
+body .kpi.grand b{color:#8FE3DA!important;font-size:2.4rem!important}
+body .concl .piste{background:transparent;border:0;border-radius:0;box-shadow:none;padding:10px 4px}
+body .concl .piste .num{background:#2BA9A0;box-shadow:none}
+body .ra{box-shadow:none}
+body .concl{background:#fff;border:1px solid #CFE0EA;border-radius:12px;padding:24px 28px}
 </style>
 <header><div class="in hd"><h1>Rendez-vous médicaux manqués : qui s'absente, et dans quelles conditions ? <small>__PERIODE__</small></h1><a class="vc" href="synthese.html">Voir la version courte →</a></div></header>
 
